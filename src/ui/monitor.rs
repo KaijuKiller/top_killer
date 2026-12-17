@@ -1,10 +1,10 @@
-//! The live panes: CPU and memory so far.
+//! The CPU and memory panes, and the Overview that puts every pane together.
 
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
 use super::graph::BrailleGraph;
 use super::widgets::{meter, pane};
@@ -16,11 +16,18 @@ use crate::theme::{PaneKind, Theme};
 const CORE_W: u16 = 21;
 
 pub fn overview(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
-    let [cpu, bottom] = Layout::vertical([Constraint::Percentage(55), Constraint::Min(6)]).areas(area);
-    let [mem, next] = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(bottom);
+    let gpus = app.metrics.now.as_ref().map_or(&[][..], |s| &s.gpu.gpus[..]);
+    // GPUs get a row only when there are any, and only when there's room for it.
+    let gpu_h = if gpus.is_empty() || area.height < 24 { 0 } else { (area.height / 4).max(6) };
+    let [cpu, middle, gpu] =
+        Layout::vertical([Constraint::Percentage(45), Constraint::Min(6), Constraint::Length(gpu_h)]).areas(area);
+    let [mem, net] = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(middle);
     cpu_pane(frame, app, cpu, focused);
     memory_pane(frame, app, mem, false);
-    coming_next(frame, &app.theme, next);
+    super::devices::net_pane(frame, app, net, false);
+    if gpu_h > 0 {
+        super::devices::gpu_row(frame, app, gpus, gpu);
+    }
 }
 
 pub fn cpu_page(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
@@ -31,12 +38,12 @@ pub fn memory_page(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     memory_pane(frame, app, area, focused);
 }
 
-fn graph(frame: &mut Frame, t: &Theme, history: &History, area: Rect) {
+pub(super) fn graph(frame: &mut Frame, t: &Theme, history: &History, area: Rect) {
     let values: Vec<f64> = history.last(area.width as usize * 2).collect();
     frame.render_widget(BrailleGraph { values: &values, ramp: t.ramp }, area);
 }
 
-fn waiting(frame: &mut Frame, t: &Theme, area: Rect) {
+pub(super) fn waiting(frame: &mut Frame, t: &Theme, area: Rect) {
     let [mid] = Layout::vertical([Constraint::Length(1)]).flex(Flex::Center).areas(area);
     frame.render_widget(Paragraph::new("sampling…").centered().fg(t.muted), mid);
 }
@@ -45,13 +52,17 @@ fn cpu_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     let t = &app.theme;
     let now = app.metrics.now.as_ref();
     let detail = match now {
-        Some(s) if s.freq_mhz > 0 => format!("{} · {:.2} GHz", app.cpu_brand, s.freq_mhz as f64 / 1000.0),
+        Some(s) if s.freq_mhz > 0 => {
+            format!("{} · {:.2} GHz", app.cpu_brand, s.freq_mhz as f64 / 1000.0)
+        }
         _ => app.cpu_brand.clone(),
     };
     let block = pane(t, PaneKind::Cpu, "CPU", Some(detail), focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let Some(s) = now else { return waiting(frame, t, inner) };
+    let Some(s) = now else {
+        return waiting(frame, t, inner);
+    };
 
     // Per-core meters in as many columns as the height needs, if they fit.
     let rows = inner.height.max(1) as usize;
@@ -92,7 +103,9 @@ fn memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     let block = pane(t, PaneKind::Memory, "MEMORY", detail, focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let Some(s) = now else { return waiting(frame, t, inner) };
+    let Some(s) = now else {
+        return waiting(frame, t, inner);
+    };
 
     let bar_w = inner.width.saturating_sub(30).clamp(6, 40);
     let row = |label: &'static str, used: u64, total: u64, pct: f64| {
@@ -102,27 +115,14 @@ fn memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         spans.push(Span::styled(format!("  {pct:.0}%"), Style::new().fg(t.muted)));
         Line::from(spans)
     };
-    let lines = vec![
-        row("ram", s.mem_used, s.mem_total, s.mem_pct()),
-        row("swap", s.swap_used, s.swap_total, s.swap_pct()),
-    ];
+    let lines =
+        vec![row("ram", s.mem_used, s.mem_total, s.mem_pct()), row("swap", s.swap_used, s.swap_total, s.swap_pct())];
     let [text, _, graph_area] =
         Layout::vertical([Constraint::Length(2), Constraint::Length(1), Constraint::Min(0)]).areas(inner);
     frame.render_widget(Paragraph::new(lines), text);
     graph(frame, t, &app.metrics.mem, graph_area);
 }
 
-fn coming_next(frame: &mut Frame, t: &Theme, area: Rect) {
-    let block = pane(t, PaneKind::Other, "NEXT", None, false);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    let lines: Vec<Line> = ["network", "gpu (nvidia · amdgpu)", "processes", "disks"]
-        .into_iter()
-        .map(|s| Line::from(vec![Span::styled("○ ", Style::new().fg(t.mid)), Span::styled(s, Style::new().fg(t.muted))]))
-        .collect();
-    frame.render_widget(Paragraph::new(lines), inner);
-}
-
-fn gib(bytes: u64) -> String {
+pub(super) fn gib(bytes: u64) -> String {
     format!("{:.1}G", bytes as f64 / 1024f64.powi(3))
 }

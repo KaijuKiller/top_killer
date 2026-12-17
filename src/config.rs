@@ -32,7 +32,9 @@ impl Config {
 
     /// Loads the config file. A missing file gives the defaults; a broken one is an error.
     pub fn load() -> Result<Self> {
-        let Some(path) = Self::path() else { return Ok(Self::default()) };
+        let Some(path) = Self::path() else {
+            return Ok(Self::default());
+        };
         match std::fs::read_to_string(&path) {
             Ok(text) => toml::from_str(&text).wrap_err_with(|| format!("reading {}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),

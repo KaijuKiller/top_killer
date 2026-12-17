@@ -4,9 +4,11 @@
 
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use sysinfo::System;
+use sysinfo::{Networks, System};
+
+use crate::gpu::{GpuMonitor, GpuReading};
 
 /// One sample of the fast-changing numbers.
 #[derive(Clone, Debug, Default)]
@@ -22,6 +24,19 @@ pub struct Snapshot {
     pub mem_total: u64,
     pub swap_used: u64,
     pub swap_total: u64,
+    /// Interfaces, busiest first; loopback left out.
+    pub net: Vec<NetIf>,
+    pub gpu: GpuReading,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct NetIf {
+    pub name: String,
+    /// Bytes per second since the last sample.
+    pub rx_rate: f64,
+    pub tx_rate: f64,
+    pub rx_total: u64,
+    pub tx_total: u64,
 }
 
 impl Snapshot {
@@ -45,12 +60,22 @@ pub fn spawn(interval: Duration) -> color_eyre::Result<Receiver<Snapshot>> {
     // CPU usage is a difference between two reads, so take the first one now.
     sys.refresh_cpu_all();
     let interval = interval.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+    let mut networks = Networks::new_with_refreshed_list()?;
     thread::Builder::new().name("collector".into()).spawn(move || {
+        // NVML is opened here, in the thread that uses it.
+        let mut gpus = GpuMonitor::new();
+        let mut last = Instant::now();
         loop {
             thread::sleep(interval);
             sys.refresh_cpu_all();
             sys.refresh_memory();
-            if tx.send(sample(&sys)).is_err() {
+            networks.refresh(true);
+            let secs = last.elapsed().as_secs_f64().max(0.001);
+            last = Instant::now();
+            let mut snap = sample(&sys);
+            snap.net = net(&networks, secs);
+            snap.gpu = gpus.sample();
+            if tx.send(snap).is_err() {
                 break;
             }
         }
@@ -82,7 +107,25 @@ fn sample(sys: &System) -> Snapshot {
         mem_total: sys.total_memory(),
         swap_used: sys.used_swap(),
         swap_total: sys.total_swap(),
+        net: Vec::new(),
+        gpu: GpuReading::default(),
     }
+}
+
+fn net(networks: &Networks, secs: f64) -> Vec<NetIf> {
+    let mut list: Vec<NetIf> = networks
+        .iter()
+        .filter(|(name, _)| name.as_os_str() != "lo")
+        .map(|(name, d)| NetIf {
+            name: name.to_string_lossy().into_owned(),
+            rx_rate: d.received() as f64 / secs,
+            tx_rate: d.transmitted() as f64 / secs,
+            rx_total: d.total_received(),
+            tx_total: d.total_transmitted(),
+        })
+        .collect();
+    list.sort_by(|a, b| (b.rx_total + b.tx_total).cmp(&(a.rx_total + a.tx_total)).then(a.name.cmp(&b.name)));
+    list
 }
 
 #[cfg(test)]

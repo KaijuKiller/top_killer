@@ -1,10 +1,10 @@
 //! Page bodies. Only About is real so far; the others show what comes next.
 
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
 use super::widgets::pane;
 use crate::app::{App, Focus};
@@ -19,6 +19,8 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         Page::Overview => super::monitor::overview(frame, app, area, focused),
         Page::Cpu => super::monitor::cpu_page(frame, app, area, focused),
         Page::Memory => super::monitor::memory_page(frame, app, area, focused),
+        Page::Network => super::devices::network_page(frame, app, area, focused),
+        Page::Gpu => super::devices::gpu_page(frame, app, area, focused),
         page => placeholder(frame, &app.theme, page, area, focused),
     }
 }
@@ -26,11 +28,11 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
 fn placeholder(frame: &mut Frame, t: &Theme, page: Page, area: Rect, focused: bool) {
     let (kind, next) = match page {
         Page::Disks => (PaneKind::Other, "usage per mount, read and write speeds"),
-        Page::Network => (PaneKind::Network, "down and up graphs per interface"),
-        Page::Gpu => (PaneKind::Gpu, "one panel per GPU (NVML for NVIDIA, sysfs for AMD) and GPU processes"),
         Page::Sensors => (PaneKind::Sensors, "hwmon temperatures by chip, fans, power, frequency"),
         Page::Processes => (PaneKind::Processes, "sortable process table with GPU columns"),
-        Page::About | Page::Overview | Page::Cpu | Page::Memory => unreachable!("drawn elsewhere"),
+        Page::About | Page::Overview | Page::Cpu | Page::Memory | Page::Network | Page::Gpu => {
+            unreachable!("drawn elsewhere")
+        }
     };
     let title = page.label().to_uppercase();
     let block = pane(t, kind, &title, None, focused);
@@ -109,17 +111,15 @@ fn about(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(inner);
     // Narrow panes drop the logo first, as the guide's Pane layout does with previews.
     if inner.width < logo_w + gap + info_w {
-        let [info_area] = Layout::horizontal([Constraint::Length(info_w.min(inner.width))]).flex(Flex::Center).areas(row);
+        let [info_area] =
+            Layout::horizontal([Constraint::Length(info_w.min(inner.width))]).flex(Flex::Center).areas(row);
         frame.render_widget(Paragraph::new(info_lines), info_area);
         return;
     }
-    let [logo_area, _, info_area] = Layout::horizontal([
-        Constraint::Length(logo_w),
-        Constraint::Length(gap),
-        Constraint::Length(info_w),
-    ])
-    .flex(Flex::Center)
-    .areas(row);
+    let [logo_area, _, info_area] =
+        Layout::horizontal([Constraint::Length(logo_w), Constraint::Length(gap), Constraint::Length(info_w)])
+            .flex(Flex::Center)
+            .areas(row);
     let logo_h = logo_lines.len() as u16;
     let [logo_area] = Layout::vertical([Constraint::Length(logo_h)]).flex(Flex::Center).areas(logo_area);
     frame.render_widget(Paragraph::new(logo_lines), logo_area);

@@ -2,16 +2,17 @@
 //! a one-line top bar, the numbered menu on the left, panes on the right,
 //! and a one-line status bar of `[bracketed]` fields.
 
+mod devices;
 mod graph;
 mod monitor;
 mod pages;
 mod widgets;
 
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
-use ratatui::Frame;
 
 use crate::about::format_uptime;
 use crate::app::{App, Focus};
@@ -36,8 +37,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let [top, body, status] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)]).areas(area);
-    let [menu, content] =
-        Layout::horizontal([Constraint::Length(MENU_WIDTH), Constraint::Min(0)]).areas(body);
+    let [menu, content] = Layout::horizontal([Constraint::Length(MENU_WIDTH), Constraint::Min(0)]).areas(body);
 
     draw_top_bar(frame, app, top);
     draw_menu(frame, app, menu);
@@ -92,7 +92,8 @@ fn draw_menu(frame: &mut Frame, app: &mut App, area: Rect) {
             if y >= bottom {
                 break;
             }
-            let title = Line::from(Span::styled(format!(" {}", page.section().title()), Style::new().fg(t.accent).bold()));
+            let title =
+                Line::from(Span::styled(format!(" {}", page.section().title()), Style::new().fg(t.accent).bold()));
             frame.render_widget(Paragraph::new(title), Rect::new(inner.x, y, inner.width, 1));
             y += 1;
         }
@@ -106,10 +107,7 @@ fn draw_menu(frame: &mut Frame, app: &mut App, area: Rect) {
             (true, Focus::Content) => (Style::new().bg(t.select).fg(t.fg).bold(), Style::new().fg(t.fg)),
             (false, _) => (Style::new().fg(t.fg), Style::new().fg(t.muted)),
         };
-        let line = Line::from(vec![
-            Span::styled(format!(" {} ", page.number()), num_style),
-            Span::raw(page.label()),
-        ]);
+        let line = Line::from(vec![Span::styled(format!(" {} ", page.number()), num_style), Span::raw(page.label())]);
         frame.render_widget(Paragraph::new(line).style(row_style), row);
         app.menu_hits.push((row, page));
         y += 1;
@@ -182,8 +180,8 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
 
 #[cfg(test)]
 mod tests {
-    use ratatui::backend::TestBackend;
     use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
 
     use crate::app::App;
     use crate::config::Config;
@@ -228,9 +226,57 @@ mod tests {
 
     /// Fills the histories with a made-up load so the graphs have something to draw.
     fn fake_samples(app: &mut App) {
+        use crate::collect::NetIf;
+        use crate::gpu::{GpuProcess, GpuReading, GpuSample, Vendor};
         for i in 0..300 {
             let x = i as f64;
             let cpu = 45.0 + 30.0 * (x / 9.0).sin() + 15.0 * (x / 3.1).sin();
+            let wave = |p: f64, scale: f64| scale * (1.0 + (x / p).sin()).max(0.0);
+            let net = vec![
+                NetIf {
+                    name: "enp5s0".into(),
+                    rx_rate: wave(7.0, 6e6) + wave(2.3, 1e6),
+                    tx_rate: wave(11.0, 4e5),
+                    rx_total: 48 * 1024u64.pow(3),
+                    tx_total: 3 * 1024u64.pow(3),
+                },
+                NetIf { name: "wlan0".into(), rx_total: 1024u64.pow(2) * 300, ..Default::default() },
+            ];
+            let mut dgpu = GpuSample::empty("0000:01:00.0".into(), "NVIDIA GeForce RTX 4080".into(), Vendor::Nvidia);
+            dgpu.util = Some((55.0 + 40.0 * (x / 5.0).sin()).clamp(0.0, 100.0));
+            dgpu.mem_used = Some(9 * 1024u64.pow(3));
+            dgpu.mem_total = Some(16 * 1024u64.pow(3));
+            dgpu.temp_c = Some(64.0);
+            dgpu.power_w = Some(212.0);
+            dgpu.power_cap_w = Some(320.0);
+            dgpu.fan_pct = Some(48.0);
+            dgpu.core_mhz = Some(2610);
+            dgpu.mem_mhz = Some(11201);
+            dgpu.enc = Some(12.0);
+            dgpu.dec = Some(0.0);
+            let mut igpu = GpuSample::empty("0000:0c:00.0".into(), "AMD Radeon 780M".into(), Vendor::Amd);
+            igpu.awake = false;
+            let gpu = GpuReading {
+                gpus: vec![dgpu, igpu],
+                procs: vec![
+                    GpuProcess {
+                        pid: 4121,
+                        name: "blender".into(),
+                        pci: "0000:01:00.0".into(),
+                        kind: "compute",
+                        util: Some(71.0),
+                        mem: Some(6 * 1024u64.pow(3)),
+                    },
+                    GpuProcess {
+                        pid: 1877,
+                        name: "kwin_wayland".into(),
+                        pci: "0000:01:00.0".into(),
+                        kind: "graphics",
+                        util: Some(3.0),
+                        mem: Some(400 * 1024u64.pow(2)),
+                    },
+                ],
+            };
             app.metrics.update(crate::collect::Snapshot {
                 cpu_total: cpu.clamp(0.0, 100.0),
                 cores: (0..16).map(|c| ((c * 37 + i) % 100) as f64).collect(),
@@ -240,6 +286,8 @@ mod tests {
                 mem_total: 32 * 1024u64.pow(3),
                 swap_used: 200 * 1024u64.pow(2),
                 swap_total: 8 * 1024u64.pow(3),
+                net,
+                gpu,
             });
         }
     }
@@ -251,6 +299,18 @@ mod tests {
         let mut app = App::new(&Config::default()).unwrap();
         fake_samples(&mut app);
         println!("{}", render(&mut app, 120, 34));
+    }
+
+    /// `cargo test print_devices -- --ignored --nocapture` prints the Network and GPU pages.
+    #[test]
+    #[ignore]
+    fn print_devices() {
+        let mut app = App::new(&Config::default()).unwrap();
+        fake_samples(&mut app);
+        for page in [Page::Network, Page::Gpu] {
+            app.page = page;
+            println!("{}", render(&mut app, 120, 34));
+        }
     }
 
     /// `cargo test print_about -- --ignored --nocapture` prints the About page.

@@ -5,8 +5,21 @@ CPU, memory, disk and network views, nvtop-style GPU views for NVIDIA and
 AMD, s-tui-style sensors, and a neofetch-style About page.
 
 Status: early. Working: navigation, themes, config, the About page, and live
-CPU and memory (Overview, CPU and Memory pages) with braille history graphs.
-Next: network, GPU (NVML for NVIDIA, sysfs for AMD), sensors, processes, disks.
+CPU, memory, network and GPU views with braille history graphs. Next: sensors,
+processes, disks.
+
+## GPUs
+
+- **NVIDIA** through NVML (`libnvidia-ml.so`, part of the driver). It is loaded
+  at run time, so top_killer runs without it; NVIDIA cards are then listed with
+  a note instead of numbers.
+- **AMD** through amdgpu's sysfs files (utilisation, VRAM, temperature, power,
+  fan, clocks). Per-process GPU use comes from DRM `fdinfo`, which needs
+  permission to read other users' `/proc/<pid>/fdinfo` to see their processes.
+- A card whose runtime power state is `suspended` (a sleeping laptop dGPU) is
+  shown as sleeping and not queried, so top_killer doesn't wake it up.
+
+Tested against fake sysfs trees and fake samples, not yet on real hardware.
 
 ## Run
 
@@ -56,6 +69,7 @@ src/
   about.rs     system info for the About page
   collect.rs   background sampler thread (sysinfo)
   metrics.rs   latest sample and graph histories
+  gpu/         GPUs: discovery in sysfs, NVML, amdgpu, fdinfo processes, pci.ids names
   logo.rs      ASCII logos, picked by os-release ID
   ui/          drawing: bars, menu, panes, pages, braille graph
 ```

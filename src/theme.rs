@@ -232,11 +232,7 @@ impl Theme {
     }
 
     pub fn border_type(&self, focused: bool) -> BorderType {
-        if focused && self.bright_details {
-            BorderType::Thick
-        } else {
-            BorderType::Plain
-        }
+        if focused && self.bright_details { BorderType::Thick } else { BorderType::Plain }
     }
 
     /// Fill colour of a meter. Entropy keeps red as the only strong colour

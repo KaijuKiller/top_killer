@@ -4,21 +4,21 @@ use std::io::stdout;
 use std::time::Duration;
 
 use color_eyre::Result;
+use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
-    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
-    MouseButton, MouseEvent, MouseEventKind,
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton,
+    MouseEvent, MouseEventKind,
 };
 use ratatui::crossterm::execute;
 use ratatui::layout::{Position, Rect};
-use ratatui::DefaultTerminal;
 use sysinfo::System;
 
 use std::sync::mpsc::Receiver;
 
 use crate::about::AboutInfo;
 use crate::collect::{self, Snapshot};
-use crate::metrics::Metrics;
 use crate::config::Config;
+use crate::metrics::Metrics;
 use crate::page::Page;
 use crate::theme::{Theme, ThemeKind};
 use crate::ui;

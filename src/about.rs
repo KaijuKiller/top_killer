@@ -36,10 +36,7 @@ impl AboutInfo {
         for gpu in gpus() {
             push("GPU", Some(gpu));
         }
-        push(
-            "Memory",
-            Some(format!("{} / {}", gib(sys.used_memory()), gib(sys.total_memory()))),
-        );
+        push("Memory", Some(format!("{} / {}", gib(sys.used_memory()), gib(sys.total_memory()))));
 
         AboutInfo {
             user: std::env::var("USER").unwrap_or_else(|_| "user".into()),
@@ -118,9 +115,7 @@ fn package_counts() -> Option<String> {
 }
 
 fn desktop() -> Option<String> {
-    let name = std::env::var("XDG_CURRENT_DESKTOP")
-        .or_else(|_| std::env::var("DESKTOP_SESSION"))
-        .ok()?;
+    let name = std::env::var("XDG_CURRENT_DESKTOP").or_else(|_| std::env::var("DESKTOP_SESSION")).ok()?;
     let session = if std::env::var_os("WAYLAND_DISPLAY").is_some() { " (Wayland)" } else { "" };
     Some(format!("{name}{session}"))
 }
@@ -143,7 +138,9 @@ fn cpu(sys: &System) -> Option<String> {
 /// for now NVIDIA's driver file and amdgpu's `product_name` are used where present.
 fn gpus() -> Vec<String> {
     let mut out = Vec::new();
-    let Ok(entries) = fs::read_dir("/sys/class/drm") else { return out };
+    let Ok(entries) = fs::read_dir("/sys/class/drm") else {
+        return out;
+    };
     let mut cards: Vec<_> = entries
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -156,8 +153,7 @@ fn gpus() -> Vec<String> {
         let device = read_trim(format!("{dev}/device")).unwrap_or_default();
         let name = match vendor.as_str() {
             "0x10de" => nvidia_model().unwrap_or_else(|| format!("NVIDIA GPU [{device}]")),
-            "0x1002" => read_trim(format!("{dev}/product_name"))
-                .unwrap_or_else(|| format!("AMD GPU [{device}]")),
+            "0x1002" => read_trim(format!("{dev}/product_name")).unwrap_or_else(|| format!("AMD GPU [{device}]")),
             "0x8086" => format!("Intel GPU [{device}]"),
             _ => continue,
         };
@@ -169,9 +165,7 @@ fn gpus() -> Vec<String> {
 fn nvidia_model() -> Option<String> {
     let dir = fs::read_dir("/proc/driver/nvidia/gpus").ok()?.flatten().next()?;
     let info = fs::read_to_string(dir.path().join("information")).ok()?;
-    info.lines()
-        .find_map(|l| l.strip_prefix("Model:"))
-        .map(|m| m.trim().to_string())
+    info.lines().find_map(|l| l.strip_prefix("Model:")).map(|m| m.trim().to_string())
 }
 
 #[cfg(test)]

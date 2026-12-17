@@ -2,6 +2,7 @@ mod about;
 mod app;
 mod collect;
 mod config;
+mod gpu;
 mod logo;
 mod metrics;
 mod page;
