@@ -1,0 +1,12 @@
+[package]
+name = "top_killer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+color-eyre = "0.6.5"
+directories = "6.0.0"
+ratatui = "0.30.2"
+serde = { version = "1.0.230", features = ["derive"] }
+sysinfo = "0.40.5"
+toml = "1.2.3"

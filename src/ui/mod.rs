@@ -1,0 +1,267 @@
+//! Drawing. Layout follows the Entropy_OS guide's IRC/Pane families:
+//! a one-line top bar, the numbered menu on the left, panes on the right,
+//! and a one-line status bar of `[bracketed]` fields.
+
+mod graph;
+mod monitor;
+mod pages;
+mod widgets;
+
+use ratatui::layout::{Constraint, Flex, Layout, Rect};
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::Frame;
+
+use crate::about::format_uptime;
+use crate::app::{App, Focus};
+use crate::page::Page;
+
+const MENU_WIDTH: u16 = 22;
+const MIN_WIDTH: u16 = 60;
+const MIN_HEIGHT: u16 = 16;
+
+pub fn draw(frame: &mut Frame, app: &mut App) {
+    let t = &app.theme;
+    let area = frame.area();
+    frame.render_widget(Block::new().style(Style::new().bg(t.bg).fg(t.fg)), area);
+
+    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+        let msg = format!("top_killer needs at least {MIN_WIDTH}×{MIN_HEIGHT} · now {}×{}", area.width, area.height);
+        let [mid] = Layout::vertical([Constraint::Length(1)]).flex(Flex::Center).areas(area);
+        frame.render_widget(Paragraph::new(msg).centered().fg(t.muted), mid);
+        app.menu_hits.clear();
+        return;
+    }
+
+    let [top, body, status] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)]).areas(area);
+    let [menu, content] =
+        Layout::horizontal([Constraint::Length(MENU_WIDTH), Constraint::Min(0)]).areas(body);
+
+    draw_top_bar(frame, app, top);
+    draw_menu(frame, app, menu);
+    pages::draw(frame, app, content);
+    draw_status_bar(frame, app, status);
+    if app.show_help {
+        draw_help(frame, app, area);
+    }
+}
+
+fn hint<'a>(t: &crate::theme::Theme, key: &'a str, label: &'a str) -> [Span<'a>; 2] {
+    [Span::styled(key, Style::new().fg(t.accent).bold()), Span::styled(format!(" {label}"), Style::new().fg(t.dim))]
+}
+
+fn draw_top_bar(frame: &mut Frame, app: &App, area: Rect) {
+    let t = &app.theme;
+    let left = Line::from(vec![
+        Span::styled(" top_killer ", Style::new().bg(t.accent).fg(t.on_accent).bold()),
+        Span::styled(" │ ", Style::new().fg(t.dim)),
+        Span::styled(format!("{} · {}", app.about.host, app.page.label().to_lowercase()), Style::new().fg(t.fg)),
+    ]);
+    let sep = || Span::styled(" · ", Style::new().fg(t.dim));
+    let mut right = Vec::new();
+    for (i, (k, l)) in [("F1", "help"), ("Tab", "pane"), ("t", "theme"), ("q", "quit")].into_iter().enumerate() {
+        if i > 0 {
+            right.push(sep());
+        }
+        right.extend(hint(t, k, l));
+    }
+    right.push(Span::raw(" "));
+    frame.render_widget(Block::new().style(Style::new().bg(t.bar)), area);
+    frame.render_widget(Paragraph::new(left), area);
+    frame.render_widget(Paragraph::new(Line::from(right).right_aligned()), area);
+}
+
+fn draw_menu(frame: &mut Frame, app: &mut App, area: Rect) {
+    let t = app.theme.clone();
+    let block = Block::new().borders(Borders::RIGHT).border_style(Style::new().fg(t.border));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    app.menu_hits.clear();
+    let mut y = inner.y + 1;
+    let bottom = inner.bottom().saturating_sub(1);
+    let mut section = None;
+    for page in Page::ALL {
+        if section != Some(page.section()) {
+            if section.is_some() {
+                y += 1; // gap between sections
+            }
+            section = Some(page.section());
+            if y >= bottom {
+                break;
+            }
+            let title = Line::from(Span::styled(format!(" {}", page.section().title()), Style::new().fg(t.accent).bold()));
+            frame.render_widget(Paragraph::new(title), Rect::new(inner.x, y, inner.width, 1));
+            y += 1;
+        }
+        if y >= bottom {
+            break;
+        }
+        let row = Rect::new(inner.x, y, inner.width, 1);
+        let active = page == app.page;
+        let (row_style, num_style) = match (active, app.focus) {
+            (true, Focus::Menu) => (Style::new().bg(t.accent).fg(t.on_accent).bold(), Style::new().fg(t.on_accent)),
+            (true, Focus::Content) => (Style::new().bg(t.select).fg(t.fg).bold(), Style::new().fg(t.fg)),
+            (false, _) => (Style::new().fg(t.fg), Style::new().fg(t.muted)),
+        };
+        let line = Line::from(vec![
+            Span::styled(format!(" {} ", page.number()), num_style),
+            Span::raw(page.label()),
+        ]);
+        frame.render_widget(Paragraph::new(line).style(row_style), row);
+        app.menu_hits.push((row, page));
+        y += 1;
+    }
+
+    if inner.height > 2 {
+        let hint_row = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
+        frame.render_widget(Paragraph::new(" 1-9 jump · Tab pane").fg(t.muted), hint_row);
+    }
+}
+
+fn draw_status_bar(frame: &mut Frame, app: &App, area: Rect) {
+    let t = &app.theme;
+    let field = |text: String| -> [Span<'static>; 3] {
+        [
+            Span::styled("[", Style::new().fg(t.mid)),
+            Span::styled(text, Style::new().fg(t.fg)),
+            Span::styled("] ", Style::new().fg(t.mid)),
+        ]
+    };
+    let focus = match app.focus {
+        Focus::Menu => "menu",
+        Focus::Content => "pane",
+    };
+    let mut spans = vec![Span::raw(" ")];
+    spans.extend(field(format!("up {}", format_uptime(sysinfo::System::uptime().unwrap_or(0)))));
+    spans.extend(field(format!("{}:{}", app.page.number(), app.page.label().to_lowercase())));
+    spans.extend(field(format!("focus {focus}")));
+    spans.extend(field(format!("{} ms", app.refresh.as_millis())));
+    spans.extend(field(format!("theme {}", t.kind.name())));
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(Style::new().bg(t.bar)), area);
+}
+
+fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
+    let t = &app.theme;
+    let rows: &[(&str, &str)] = &[
+        ("1 … 9", "jump to a page"),
+        ("↑ ↓  j k", "move in the menu"),
+        ("Tab", "switch between menu and pane"),
+        ("Enter  →", "go into the pane"),
+        ("Esc  ←", "back to the menu"),
+        ("t", "next theme"),
+        ("F1  ?", "this help"),
+        ("q  Ctrl+Q", "quit"),
+    ];
+    let mut lines: Vec<Line> = rows
+        .iter()
+        .map(|(k, l)| {
+            Line::from(vec![
+                Span::styled(format!(" {k:<11}"), Style::new().fg(t.accent).bold()),
+                Span::styled(*l, Style::new().fg(t.fg)),
+            ])
+        })
+        .collect();
+    lines.push(Line::raw(""));
+    lines.push(Line::from(Span::styled(" Esc close", Style::new().fg(t.dim))));
+
+    let w = 46.min(area.width);
+    let h = (lines.len() as u16 + 2).min(area.height);
+    let [popup] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(area);
+    let [popup] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(popup);
+    let block = Block::bordered()
+        .border_type(t.border_type(true))
+        .border_style(Style::new().fg(t.accent))
+        .title(Span::styled(" Help ", Style::new().fg(t.accent).bold()))
+        .style(Style::new().bg(t.surface));
+    frame.render_widget(Clear, popup);
+    frame.render_widget(Paragraph::new(lines).block(block), popup);
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+    use crate::app::App;
+    use crate::config::Config;
+    use crate::page::Page;
+    use crate::theme::ThemeKind;
+
+    fn render(app: &mut App, w: u16, h: u16) -> String {
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| super::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn every_page_and_theme_renders() {
+        let mut app = App::new(&Config::default()).unwrap();
+        for kind in ThemeKind::ALL {
+            app.set_theme(kind);
+            for page in Page::ALL {
+                app.page = page;
+                let screen = render(&mut app, 120, 36);
+                assert!(screen.contains("top_killer"));
+                let title = match page {
+                    Page::Overview => "CPU".to_string(),
+                    p => p.label().to_uppercase(),
+                };
+                assert!(screen.contains(&title), "{page:?} title missing");
+            }
+        }
+        assert_eq!(app.menu_hits.len(), Page::ALL.len());
+    }
+
+    #[test]
+    fn tiny_terminal_shows_a_message() {
+        let mut app = App::new(&Config::default()).unwrap();
+        assert!(render(&mut app, 40, 10).contains("needs at least"));
+        assert!(app.menu_hits.is_empty());
+    }
+
+    /// Fills the histories with a made-up load so the graphs have something to draw.
+    fn fake_samples(app: &mut App) {
+        for i in 0..300 {
+            let x = i as f64;
+            let cpu = 45.0 + 30.0 * (x / 9.0).sin() + 15.0 * (x / 3.1).sin();
+            app.metrics.update(crate::collect::Snapshot {
+                cpu_total: cpu.clamp(0.0, 100.0),
+                cores: (0..16).map(|c| ((c * 37 + i) % 100) as f64).collect(),
+                freq_mhz: 4820,
+                load: [2.31, 1.98, 1.75],
+                mem_used: (18.4 * 1024f64.powi(3) + x * 1e7) as u64,
+                mem_total: 32 * 1024u64.pow(3),
+                swap_used: 200 * 1024u64.pow(2),
+                swap_total: 8 * 1024u64.pow(3),
+            });
+        }
+    }
+
+    /// `cargo test print_overview -- --ignored --nocapture` prints the Overview page.
+    #[test]
+    #[ignore]
+    fn print_overview() {
+        let mut app = App::new(&Config::default()).unwrap();
+        fake_samples(&mut app);
+        println!("{}", render(&mut app, 120, 34));
+    }
+
+    /// `cargo test print_about -- --ignored --nocapture` prints the About page.
+    #[test]
+    #[ignore]
+    fn print_about() {
+        let mut app = App::new(&Config::default()).unwrap();
+        app.page = Page::About;
+        if let Ok(id) = std::env::var("TK_OS_ID") {
+            app.about.os_id = id;
+        }
+        println!("{}", render(&mut app, 120, 34));
+    }
+}

@@ -1,0 +1,107 @@
+//! Background sampling. A thread owns the `sysinfo::System`, samples on the
+//! refresh interval and sends plain snapshots to the UI, so slow reads never
+//! stall drawing.
+
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::Duration;
+
+use sysinfo::System;
+
+/// One sample of the fast-changing numbers.
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    /// Whole-CPU usage, 0–100.
+    pub cpu_total: f64,
+    /// Usage per logical core, 0–100.
+    pub cores: Vec<f64>,
+    /// Highest current core clock, in MHz.
+    pub freq_mhz: u64,
+    pub load: [f64; 3],
+    pub mem_used: u64,
+    pub mem_total: u64,
+    pub swap_used: u64,
+    pub swap_total: u64,
+}
+
+impl Snapshot {
+    pub fn mem_pct(&self) -> f64 {
+        pct(self.mem_used, self.mem_total)
+    }
+
+    pub fn swap_pct(&self) -> f64 {
+        pct(self.swap_used, self.swap_total)
+    }
+}
+
+fn pct(used: u64, total: u64) -> f64 {
+    if total == 0 { 0.0 } else { used as f64 * 100.0 / total as f64 }
+}
+
+/// Starts the sampler. It stops by itself once the receiver is dropped.
+pub fn spawn(interval: Duration) -> color_eyre::Result<Receiver<Snapshot>> {
+    let mut sys = System::new()?;
+    let (tx, rx) = mpsc::channel();
+    // CPU usage is a difference between two reads, so take the first one now.
+    sys.refresh_cpu_all();
+    let interval = interval.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+    thread::Builder::new().name("collector".into()).spawn(move || {
+        loop {
+            thread::sleep(interval);
+            sys.refresh_cpu_all();
+            sys.refresh_memory();
+            if tx.send(sample(&sys)).is_err() {
+                break;
+            }
+        }
+    })?;
+    Ok(rx)
+}
+
+/// "Intel(R) Xeon(R) Processor @ 2.10GHz" → "Intel Xeon",
+/// "AMD Ryzen 9 7950X 16-Core Processor" → "AMD Ryzen 9 7950X".
+pub fn short_cpu_name(brand: &str) -> String {
+    let brand = brand.split(" @").next().unwrap_or(brand);
+    brand
+        .replace("(R)", "")
+        .replace("(TM)", "")
+        .split_whitespace()
+        .filter(|w| !matches!(*w, "CPU" | "Processor") && !w.ends_with("-Core"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn sample(sys: &System) -> Snapshot {
+    let load = System::load_average().map(|l| [l.one, l.five, l.fifteen]).unwrap_or_default();
+    Snapshot {
+        cpu_total: f64::from(sys.global_cpu_usage()),
+        cores: sys.cpus().iter().map(|c| f64::from(c.usage())).collect(),
+        freq_mhz: sys.cpus().iter().map(|c| c.frequency()).max().unwrap_or(0),
+        load,
+        mem_used: sys.used_memory(),
+        mem_total: sys.total_memory(),
+        swap_used: sys.used_swap(),
+        swap_total: sys.total_swap(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_names() {
+        assert_eq!(short_cpu_name("Intel(R) Xeon(R) Processor @ 2.10GHz"), "Intel Xeon");
+        assert_eq!(short_cpu_name("AMD Ryzen 9 7950X 16-Core Processor"), "AMD Ryzen 9 7950X");
+        assert_eq!(short_cpu_name("Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz"), "Intel Core i7-8700K");
+    }
+
+    #[test]
+    fn collector_sends_real_samples() {
+        let rx = spawn(Duration::from_millis(250)).unwrap();
+        let s = rx.recv_timeout(Duration::from_secs(5)).expect("no sample within 5 s");
+        assert!(!s.cores.is_empty());
+        assert!(s.mem_total > 0 && s.mem_used <= s.mem_total);
+        assert!((0.0..=100.0).contains(&s.cpu_total));
+    }
+}

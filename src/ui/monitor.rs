@@ -1,0 +1,128 @@
+//! The live panes: CPU and memory so far.
+
+use ratatui::layout::{Constraint, Flex, Layout, Rect};
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use ratatui::Frame;
+
+use super::graph::BrailleGraph;
+use super::widgets::{meter, pane};
+use crate::app::App;
+use crate::metrics::History;
+use crate::theme::{PaneKind, Theme};
+
+/// Width of one per-core entry: `c12 ████████ 100%` plus a gap.
+const CORE_W: u16 = 21;
+
+pub fn overview(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
+    let [cpu, bottom] = Layout::vertical([Constraint::Percentage(55), Constraint::Min(6)]).areas(area);
+    let [mem, next] = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(bottom);
+    cpu_pane(frame, app, cpu, focused);
+    memory_pane(frame, app, mem, false);
+    coming_next(frame, &app.theme, next);
+}
+
+pub fn cpu_page(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
+    cpu_pane(frame, app, area, focused);
+}
+
+pub fn memory_page(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
+    memory_pane(frame, app, area, focused);
+}
+
+fn graph(frame: &mut Frame, t: &Theme, history: &History, area: Rect) {
+    let values: Vec<f64> = history.last(area.width as usize * 2).collect();
+    frame.render_widget(BrailleGraph { values: &values, ramp: t.ramp }, area);
+}
+
+fn waiting(frame: &mut Frame, t: &Theme, area: Rect) {
+    let [mid] = Layout::vertical([Constraint::Length(1)]).flex(Flex::Center).areas(area);
+    frame.render_widget(Paragraph::new("sampling…").centered().fg(t.muted), mid);
+}
+
+fn cpu_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
+    let t = &app.theme;
+    let now = app.metrics.now.as_ref();
+    let detail = match now {
+        Some(s) if s.freq_mhz > 0 => format!("{} · {:.2} GHz", app.cpu_brand, s.freq_mhz as f64 / 1000.0),
+        _ => app.cpu_brand.clone(),
+    };
+    let block = pane(t, PaneKind::Cpu, "CPU", Some(detail), focused);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let Some(s) = now else { return waiting(frame, t, inner) };
+
+    // Per-core meters in as many columns as the height needs, if they fit.
+    let rows = inner.height.max(1) as usize;
+    let cols = s.cores.len().div_ceil(rows).max(1) as u16;
+    let cores_w = (cols * CORE_W).min(inner.width.saturating_sub(24));
+    let [left, _, right] =
+        Layout::horizontal([Constraint::Min(20), Constraint::Length(1), Constraint::Length(cores_w)]).areas(inner);
+
+    let [graph_area, total_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(left);
+    graph(frame, t, &app.metrics.cpu, graph_area);
+    let mut total = vec![Span::styled("total ", Style::new().fg(t.dim))];
+    total.extend(meter(t, 16, s.cpu_total));
+    total.push(Span::styled(format!(" {:>3.0}%", s.cpu_total), Style::new().fg(t.bright).bold()));
+    total.push(Span::styled(
+        format!(" · load {:.2} {:.2} {:.2}", s.load[0], s.load[1], s.load[2]),
+        Style::new().fg(t.muted),
+    ));
+    frame.render_widget(Paragraph::new(Line::from(total)), total_area);
+
+    let fit_cols = (right.width / CORE_W).max(1) as usize;
+    for (i, pct) in s.cores.iter().enumerate() {
+        let (col, row) = (i / rows, i % rows);
+        if col >= fit_cols {
+            break;
+        }
+        let cell = Rect::new(right.x + col as u16 * CORE_W, right.y + row as u16, CORE_W, 1).intersection(right);
+        let mut spans = vec![Span::styled(format!("{:<4}", format!("c{i}")), Style::new().fg(t.muted))];
+        spans.extend(meter(t, 8, *pct));
+        spans.push(Span::styled(format!(" {pct:>3.0}%"), Style::new().fg(t.fg)));
+        frame.render_widget(Paragraph::new(Line::from(spans)), cell);
+    }
+}
+
+fn memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
+    let t = &app.theme;
+    let now = app.metrics.now.as_ref();
+    let detail = now.map(|s| gib(s.mem_total));
+    let block = pane(t, PaneKind::Memory, "MEMORY", detail, focused);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let Some(s) = now else { return waiting(frame, t, inner) };
+
+    let bar_w = inner.width.saturating_sub(30).clamp(6, 40);
+    let row = |label: &'static str, used: u64, total: u64, pct: f64| {
+        let mut spans = vec![Span::styled(format!("{label:<5}"), Style::new().fg(t.dim))];
+        spans.extend(meter(t, bar_w, pct));
+        spans.push(Span::styled(format!(" {} / {}", gib(used), gib(total)), Style::new().fg(t.fg)));
+        spans.push(Span::styled(format!("  {pct:.0}%"), Style::new().fg(t.muted)));
+        Line::from(spans)
+    };
+    let lines = vec![
+        row("ram", s.mem_used, s.mem_total, s.mem_pct()),
+        row("swap", s.swap_used, s.swap_total, s.swap_pct()),
+    ];
+    let [text, _, graph_area] =
+        Layout::vertical([Constraint::Length(2), Constraint::Length(1), Constraint::Min(0)]).areas(inner);
+    frame.render_widget(Paragraph::new(lines), text);
+    graph(frame, t, &app.metrics.mem, graph_area);
+}
+
+fn coming_next(frame: &mut Frame, t: &Theme, area: Rect) {
+    let block = pane(t, PaneKind::Other, "NEXT", None, false);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let lines: Vec<Line> = ["network", "gpu (nvidia · amdgpu)", "processes", "disks"]
+        .into_iter()
+        .map(|s| Line::from(vec![Span::styled("○ ", Style::new().fg(t.mid)), Span::styled(s, Style::new().fg(t.muted))]))
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn gib(bytes: u64) -> String {
+    format!("{:.1}G", bytes as f64 / 1024f64.powi(3))
+}
