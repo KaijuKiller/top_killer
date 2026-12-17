@@ -56,7 +56,20 @@ list (scroll it with `↑ ↓` when the pane has focus).
 GPU and sensor code is tested against fake sysfs trees and fake samples, not
 yet on real hardware.
 
-## Run
+## Install
+
+On Arch (or an Arch-based distro such as Entropy_OS), build and install the
+pacman package from the PKGBUILD:
+
+```bash
+cd packaging/arch && makepkg -si
+```
+
+Or install a prebuilt package with `sudo pacman -U top_killer-<ver>-x86_64.pkg.tar.zst`.
+`packaging/arch/build-pkg.sh` builds that package on a machine without
+makepkg; it lands in `dist/`. Remove it with `sudo pacman -R top_killer`.
+
+## Run from the source
 
 ```bash
 cargo run --release
