@@ -6,9 +6,10 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use sysinfo::{Networks, System};
+use sysinfo::{Networks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
 
 use crate::gpu::{GpuMonitor, GpuReading};
+use crate::procs::{self, ProcInfo};
 use crate::sensors::{SensorMonitor, SensorReading};
 
 /// One sample of the fast-changing numbers.
@@ -29,6 +30,8 @@ pub struct Snapshot {
     pub net: Vec<NetIf>,
     pub gpu: GpuReading,
     pub sensors: SensorReading,
+    /// Every process, unsorted.
+    pub procs: Vec<ProcInfo>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -63,15 +66,29 @@ pub fn spawn(interval: Duration) -> color_eyre::Result<Receiver<Snapshot>> {
     sys.refresh_cpu_all();
     let interval = interval.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
     let mut networks = Networks::new_with_refreshed_list()?;
+    let mut users = Users::new_with_refreshed_list()?;
     thread::Builder::new().name("collector".into()).spawn(move || {
         // NVML is opened here, in the thread that uses it.
         let mut gpus = GpuMonitor::new();
         let mut sensors = SensorMonitor::new();
+        let proc_kind = ProcessRefreshKind::nothing()
+            .with_cpu()
+            .with_memory()
+            .with_tasks()
+            .with_user(UpdateKind::OnlyIfNotSet)
+            .with_cmd(UpdateKind::OnlyIfNotSet);
+        let mut ticks: u32 = 0;
         let mut last = Instant::now();
         loop {
             thread::sleep(interval);
             sys.refresh_cpu_all();
             sys.refresh_memory();
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, proc_kind);
+            // New users are rare; reread the list now and then.
+            ticks = ticks.wrapping_add(1);
+            if ticks.is_multiple_of(60) {
+                users.refresh();
+            }
             networks.refresh(true);
             let secs = last.elapsed().as_secs_f64().max(0.001);
             last = Instant::now();
@@ -79,6 +96,7 @@ pub fn spawn(interval: Duration) -> color_eyre::Result<Receiver<Snapshot>> {
             snap.net = net(&networks, secs);
             snap.gpu = gpus.sample();
             snap.sensors = sensors.sample();
+            snap.procs = procs::read(&sys, &users, &snap.gpu.procs);
             if tx.send(snap).is_err() {
                 break;
             }
@@ -113,6 +131,7 @@ fn sample(sys: &System) -> Snapshot {
         swap_total: sys.total_swap(),
         net: Vec::new(),
         sensors: SensorReading::default(),
+        procs: Vec::new(),
         gpu: GpuReading::default(),
     }
 }

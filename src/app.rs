@@ -21,6 +21,7 @@ use crate::collect::{self, Snapshot};
 use crate::config::Config;
 use crate::metrics::Metrics;
 use crate::page::Page;
+use crate::procs::{self as procs_mod, ProcView, Sig, SortKey};
 use crate::theme::{Theme, ThemeKind};
 use crate::ui;
 
@@ -50,6 +51,9 @@ pub struct App {
     /// (set while drawing, since only drawing knows the height).
     pub scroll: u16,
     pub scroll_max: Cell<u16>,
+    pub procs: ProcView,
+    /// Where the process rows were last drawn, for mouse clicks.
+    pub proc_rows_area: Cell<Rect>,
     running: bool,
 }
 
@@ -70,6 +74,8 @@ impl App {
             menu_hits: Vec::new(),
             scroll: 0,
             scroll_max: Cell::new(0),
+            procs: ProcView::default(),
+            proc_rows_area: Cell::new(Rect::default()),
             running: true,
         })
     }
@@ -128,6 +134,26 @@ impl App {
             }
             return;
         }
+        if ctrl && matches!(key.code, KeyCode::Char('q') | KeyCode::Char('c')) {
+            self.running = false;
+            return;
+        }
+        if self.procs.confirm.is_some() {
+            return self.on_confirm_key(key.code);
+        }
+        if self.procs.filtering {
+            return self.on_filter_key(key.code);
+        }
+        if key.code == KeyCode::Char('/') {
+            // Filter is a Processes thing; `/` from anywhere goes there.
+            self.page = Page::Processes;
+            self.focus = Focus::Content;
+            self.procs.filtering = true;
+            return;
+        }
+        if self.page == Page::Processes && self.on_process_key(key.code) {
+            return;
+        }
         match key.code {
             KeyCode::Char('q') if ctrl => self.running = false,
             KeyCode::Char('c') if ctrl => self.running = false,
@@ -168,6 +194,103 @@ impl App {
         self.reset_scroll_if_moved(page);
     }
 
+    /// Keys for the Processes page. Returns whether the key was used.
+    fn on_process_key(&mut self, code: KeyCode) -> bool {
+        let content = self.focus == Focus::Content;
+        let sort = match code {
+            KeyCode::Char('c') => Some(SortKey::Cpu),
+            KeyCode::Char('m') => Some(SortKey::Mem),
+            KeyCode::Char('g') => Some(SortKey::Gpu),
+            KeyCode::Char('v') => Some(SortKey::Vram),
+            KeyCode::Char('p') => Some(SortKey::Pid),
+            KeyCode::Char('n') => Some(SortKey::Name),
+            KeyCode::Char('u') => Some(SortKey::User),
+            _ => None,
+        };
+        if let Some(key) = sort {
+            self.procs.set_sort(key);
+            return true;
+        }
+        let page = self.procs.page_rows.get().max(1) as isize;
+        let step = match code {
+            KeyCode::Char('s') => {
+                self.procs.sort = self.procs.sort.next();
+                self.procs.reverse = false;
+                return true;
+            }
+            KeyCode::Char('r') => {
+                self.procs.reverse = !self.procs.reverse;
+                return true;
+            }
+            KeyCode::Esc if content && !self.procs.filter.is_empty() => {
+                self.procs.filter.clear();
+                return true;
+            }
+            KeyCode::Char('x') | KeyCode::Delete if content => {
+                self.ask_to_signal();
+                return true;
+            }
+            KeyCode::Up | KeyCode::Char('k') if content => -1,
+            KeyCode::Down | KeyCode::Char('j') if content => 1,
+            KeyCode::PageUp if content => -page,
+            KeyCode::PageDown if content => page,
+            KeyCode::Home if content => isize::MIN / 2,
+            KeyCode::End if content => isize::MAX / 2,
+            _ => return false,
+        };
+        self.move_selection(step);
+        true
+    }
+
+    fn move_selection(&mut self, delta: isize) {
+        let Some(snap) = self.metrics.now.as_ref() else { return };
+        let list = self.procs.visible(&snap.procs);
+        self.procs.step(&list, delta);
+    }
+
+    fn ask_to_signal(&mut self) {
+        let Some(snap) = self.metrics.now.as_ref() else { return };
+        let list = self.procs.visible(&snap.procs);
+        if let Some(i) = self.procs.sync(&list) {
+            let p = list[i];
+            self.procs.confirm = Some((p.pid, p.name.clone()));
+        }
+    }
+
+    fn on_confirm_key(&mut self, code: KeyCode) {
+        let sig = match code {
+            KeyCode::Char('y') | KeyCode::Enter => Sig::Term,
+            KeyCode::Char('K') => Sig::Kill,
+            KeyCode::Char('n') | KeyCode::Esc | KeyCode::Char('q') => {
+                self.procs.confirm = None;
+                return;
+            }
+            _ => return,
+        };
+        if let Some((pid, name)) = self.procs.confirm.take() {
+            let msg = match procs_mod::send_signal(pid, sig) {
+                Ok(()) => format!("sent {} to {pid} ({name})", sig.name()),
+                Err(e) => format!("{} to {pid} failed: {e}", sig.name()),
+            };
+            self.procs.say(msg);
+        }
+    }
+
+    fn on_filter_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Enter => self.procs.filtering = false,
+            KeyCode::Esc => {
+                self.procs.filtering = false;
+                self.procs.filter.clear();
+            }
+            KeyCode::Backspace => {
+                self.procs.filter.pop();
+            }
+            KeyCode::Char(c) => self.procs.filter.push(c),
+            _ => {}
+        }
+    }
+
     fn handle_mouse(&mut self, mouse: MouseEvent) {
         if self.show_help {
             return;
@@ -178,7 +301,20 @@ impl App {
                 if let Some((_, page)) = self.menu_hits.iter().find(|(r, _)| r.contains(pos)) {
                     self.page = *page;
                     self.focus = Focus::Menu;
+                } else if self.page == Page::Processes && self.proc_rows_area.get().contains(pos) {
+                    let row = (pos.y - self.proc_rows_area.get().y) as usize + self.procs.offset.get();
+                    if let Some(snap) = self.metrics.now.as_ref() {
+                        let list = self.procs.visible(&snap.procs);
+                        self.procs.select_at(&list, row);
+                    }
+                    self.focus = Focus::Content;
                 }
+            }
+            MouseEventKind::ScrollDown if self.page == Page::Processes && self.focus == Focus::Content => {
+                self.move_selection(3)
+            }
+            MouseEventKind::ScrollUp if self.page == Page::Processes && self.focus == Focus::Content => {
+                self.move_selection(-3)
             }
             MouseEventKind::ScrollDown if self.focus == Focus::Menu => self.page = self.page.next(),
             MouseEventKind::ScrollUp if self.focus == Focus::Menu => self.page = self.page.prev(),

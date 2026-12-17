@@ -1871,6 +1871,7 @@ version = "0.1.0"
 dependencies = [
  "color-eyre",
  "directories",
+ "libc",
  "nvml-wrapper",
  "ratatui",
  "serde",

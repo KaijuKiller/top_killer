@@ -5,8 +5,8 @@ CPU, memory, disk and network views, nvtop-style GPU views for NVIDIA and
 AMD, s-tui-style sensors, and a neofetch-style About page.
 
 Status: early. Working: navigation, themes, config, the About page, and live
-CPU, memory, network, GPU and sensor views with braille history graphs. Next:
-processes, disks.
+CPU, memory, network, GPU, sensor and process views with braille history
+graphs. Next: disks.
 
 ## GPUs
 
@@ -18,6 +18,21 @@ processes, disks.
   permission to read other users' `/proc/<pid>/fdinfo` to see their processes.
 - A card whose runtime power state is `suspended` (a sleeping laptop dGPU) is
   shown as sleeping and not queried, so top_killer doesn't wake it up.
+
+## Processes
+
+The Processes page lists every process with PID, user, state, threads,
+CPU %, memory and, when there are GPUs, GPU % and VRAM.
+
+- `c` `m` `g` `v` `p` `n` `u` sort by CPU, memory, GPU, VRAM, PID, name or
+  user (again to reverse); `s` cycles the sort, `r` reverses it.
+- `/` filters by name, command, user or exact PID, from any page. `Enter`
+  keeps the filter, `Esc` clears it.
+- `↑ ↓`, `PgUp PgDn`, `Home End`, a click or the wheel select a process. The
+  selection follows the process as the order changes.
+- `x` or `Del` asks before sending SIGTERM (`y`) or SIGKILL (`K`).
+
+CPU % is as `top` shows it: 100 per busy core.
 
 ## Sensors
 
@@ -50,6 +65,7 @@ cargo run --release
 | `Enter` / `→` | go into the pane |
 | `Esc` / `←` | back to the menu |
 | `t` | next theme |
+| `/` | filter processes |
 | `F1` / `?` | help |
 | `q` / `Ctrl+Q` | quit |
 
@@ -82,6 +98,7 @@ src/
   about.rs     system info for the About page
   collect.rs   background sampler thread (sysinfo)
   metrics.rs   latest sample and graph histories
+  procs.rs     process list, sort, filter, selection, signals
   sensors.rs   hwmon chips, CPU temperature, RAPL power
   gpu/         GPUs: discovery in sysfs, NVML, amdgpu, fdinfo processes, pci.ids names
   logo.rs      ASCII logos, picked by os-release ID

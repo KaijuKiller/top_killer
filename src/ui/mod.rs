@@ -6,6 +6,7 @@ mod devices;
 mod graph;
 mod monitor;
 mod pages;
+mod processes;
 mod sensors;
 mod widgets;
 
@@ -152,6 +153,10 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
         ("Enter  →", "go into the pane"),
         ("Esc  ←", "back to the menu"),
         ("t", "next theme"),
+        ("/", "filter processes"),
+        ("s r", "processes: sort, reverse"),
+        ("c m g v p n u", "processes: sort by column"),
+        ("x  Del", "processes: send a signal"),
         ("F1  ?", "this help"),
         ("q  Ctrl+Q", "quit"),
     ];
@@ -159,7 +164,7 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .map(|(k, l)| {
             Line::from(vec![
-                Span::styled(format!(" {k:<11}"), Style::new().fg(t.accent).bold()),
+                Span::styled(format!(" {k:<14}"), Style::new().fg(t.accent).bold()),
                 Span::styled(*l, Style::new().fg(t.fg)),
             ])
         })
@@ -167,7 +172,7 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
     lines.push(Line::raw(""));
     lines.push(Line::from(Span::styled(" Esc close", Style::new().fg(t.dim))));
 
-    let w = 46.min(area.width);
+    let w = 52.min(area.width);
     let h = (lines.len() as u16 + 2).min(area.height);
     let [popup] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(area);
     let [popup] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(popup);
@@ -337,6 +342,7 @@ mod tests {
                 net,
                 gpu,
                 sensors,
+                procs: fake_procs(i),
             });
         }
     }
@@ -348,6 +354,96 @@ mod tests {
         let mut app = App::new(&Config::default()).unwrap();
         fake_samples(&mut app);
         println!("{}", render(&mut app, 120, 34));
+    }
+
+    fn fake_procs(i: usize) -> Vec<crate::procs::ProcInfo> {
+        let gib = 1024u64.pow(3);
+        let mib = 1024u64.pow(2);
+        let mk = |pid, user: &str, name: &str, cmd: &str, state, threads, cpu: f64, mem: u64| crate::procs::ProcInfo {
+            pid,
+            user: user.into(),
+            name: name.into(),
+            cmd: cmd.into(),
+            state,
+            threads,
+            cpu,
+            mem,
+            gpu: None,
+            vram: None,
+        };
+        let x = i as f64;
+        let mut v = vec![
+            mk(1, "root", "systemd", "/sbin/init splash", 'S', 1, 0.0, 14 * mib),
+            mk(2, "root", "kthreadd", "", 'S', 1, 0.0, 0),
+            mk(812, "root", "Xwayland", "/usr/bin/Xwayland :0 -rootless", 'S', 9, 2.1, 120 * mib),
+            mk(1877, "entropy", "kwin_wayland", "/usr/bin/kwin_wayland --xwayland", 'S', 24, 4.3, 310 * mib),
+            mk(
+                2203,
+                "entropy",
+                "firefox",
+                "/usr/lib/firefox/firefox",
+                'S',
+                112,
+                18.0 + 6.0 * (x / 3.0).sin(),
+                2 * gib + 700 * mib,
+            ),
+            mk(3310, "entropy", "fish", "/usr/bin/fish", 'S', 1, 0.0, 9 * mib),
+            mk(4121, "entropy", "blender", "/opt/blender/blender scene.blend", 'R', 38, 182.5, 7 * gib),
+            mk(4410, "entropy", "cargo", "cargo build --release", 'R', 17, 96.0, 900 * mib),
+            mk(4433, "entropy", "rustc", "rustc --crate-name top_killer src/main.rs", 'R', 6, 99.8, 1200 * mib),
+            mk(5120, "entropy", "top_killer", "./target/release/top_killer", 'S', 3, 1.2, 22 * mib),
+            mk(6001, "root", "kworker/3:1", "", 'I', 1, 0.0, 0),
+            mk(6620, "entropy", "defunct_job", "", 'Z', 1, 0.0, 0),
+        ];
+        v[6].gpu = Some(71.0);
+        v[6].vram = Some(6 * gib);
+        v[3].gpu = Some(3.0);
+        v[3].vram = Some(400 * mib);
+        v
+    }
+
+    #[test]
+    fn process_keys_sort_filter_select_and_confirm() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent};
+        let mut app = App::new(&Config::default()).unwrap();
+        fake_samples(&mut app);
+        let press = |app: &mut App, c| app.on_key(KeyEvent::from(c));
+
+        // `/` from anywhere goes to the page and takes typed text, even `q`.
+        press(&mut app, KeyCode::Char('/'));
+        assert_eq!(app.page, Page::Processes);
+        for c in "rq".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(app.running());
+        assert_eq!(app.procs.filter, "rq");
+        press(&mut app, KeyCode::Backspace);
+        press(&mut app, KeyCode::Char('u'));
+        press(&mut app, KeyCode::Enter);
+        assert!(!app.procs.filtering);
+        let screen = render(&mut app, 140, 30);
+        assert!(screen.contains("rustc") && !screen.contains("firefox"), "filter 'ru' keeps rustc only");
+
+        // Esc in the pane clears the filter first, then goes to the menu.
+        press(&mut app, KeyCode::Esc);
+        assert!(app.procs.filter.is_empty());
+        assert_eq!(app.focus, crate::app::Focus::Content);
+
+        // Sorted by CPU, the busiest is selected; down moves to the next.
+        render(&mut app, 140, 30);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.procs.selected, Some(4433), "blender, then rustc");
+        press(&mut app, KeyCode::Char('m'));
+        assert_eq!(app.procs.sort, crate::procs::SortKey::Mem);
+        assert_eq!(app.procs.selected, Some(4433), "the selection follows the process");
+
+        // x asks first; n cancels without sending anything.
+        press(&mut app, KeyCode::Char('x'));
+        assert_eq!(app.procs.confirm.as_ref().map(|c| c.0), Some(4433));
+        assert!(render(&mut app, 140, 30).contains("Send SIGTERM to 4433 (rustc)?"));
+        press(&mut app, KeyCode::Char('q'));
+        assert!(app.procs.confirm.is_none());
+        assert!(app.running(), "q in the dialog cancels, it doesn't quit");
     }
 
     #[test]
@@ -376,7 +472,7 @@ mod tests {
     fn print_devices() {
         let mut app = App::new(&Config::default()).unwrap();
         fake_samples(&mut app);
-        for page in [Page::Network, Page::Gpu, Page::Sensors] {
+        for page in [Page::Network, Page::Gpu, Page::Sensors, Page::Processes] {
             app.page = page;
             println!("{}", render(&mut app, 120, 34));
         }

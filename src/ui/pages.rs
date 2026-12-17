@@ -22,6 +22,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         Page::Network => super::devices::network_page(frame, app, area, focused),
         Page::Gpu => super::devices::gpu_page(frame, app, area, focused),
         Page::Sensors => super::sensors::sensors_page(frame, app, area, focused),
+        Page::Processes => super::processes::processes_page(frame, app, area, focused),
         page => placeholder(frame, &app.theme, page, area, focused),
     }
 }
@@ -29,8 +30,14 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
 fn placeholder(frame: &mut Frame, t: &Theme, page: Page, area: Rect, focused: bool) {
     let (kind, next) = match page {
         Page::Disks => (PaneKind::Other, "usage per mount, read and write speeds"),
-        Page::Processes => (PaneKind::Processes, "sortable process table with GPU columns"),
-        Page::About | Page::Overview | Page::Cpu | Page::Memory | Page::Network | Page::Gpu | Page::Sensors => {
+        Page::About
+        | Page::Overview
+        | Page::Cpu
+        | Page::Memory
+        | Page::Network
+        | Page::Gpu
+        | Page::Sensors
+        | Page::Processes => {
             unreachable!("drawn elsewhere")
         }
     };

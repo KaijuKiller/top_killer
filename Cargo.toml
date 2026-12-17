@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 color-eyre = "0.6.5"
 directories = "6.0.0"
+libc = "0.2"
 nvml-wrapper = "0.13.0"
 ratatui = "0.30.2"
 serde = { version = "1.0.230", features = ["derive"] }
