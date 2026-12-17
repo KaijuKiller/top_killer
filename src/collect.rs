@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use sysinfo::{Networks, System};
 
 use crate::gpu::{GpuMonitor, GpuReading};
+use crate::sensors::{SensorMonitor, SensorReading};
 
 /// One sample of the fast-changing numbers.
 #[derive(Clone, Debug, Default)]
@@ -27,6 +28,7 @@ pub struct Snapshot {
     /// Interfaces, busiest first; loopback left out.
     pub net: Vec<NetIf>,
     pub gpu: GpuReading,
+    pub sensors: SensorReading,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -64,6 +66,7 @@ pub fn spawn(interval: Duration) -> color_eyre::Result<Receiver<Snapshot>> {
     thread::Builder::new().name("collector".into()).spawn(move || {
         // NVML is opened here, in the thread that uses it.
         let mut gpus = GpuMonitor::new();
+        let mut sensors = SensorMonitor::new();
         let mut last = Instant::now();
         loop {
             thread::sleep(interval);
@@ -75,6 +78,7 @@ pub fn spawn(interval: Duration) -> color_eyre::Result<Receiver<Snapshot>> {
             let mut snap = sample(&sys);
             snap.net = net(&networks, secs);
             snap.gpu = gpus.sample();
+            snap.sensors = sensors.sample();
             if tx.send(snap).is_err() {
                 break;
             }
@@ -108,6 +112,7 @@ fn sample(sys: &System) -> Snapshot {
         swap_used: sys.used_swap(),
         swap_total: sys.total_swap(),
         net: Vec::new(),
+        sensors: SensorReading::default(),
         gpu: GpuReading::default(),
     }
 }

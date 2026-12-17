@@ -43,6 +43,16 @@ pub(super) fn graph(frame: &mut Frame, t: &Theme, history: &History, area: Rect)
     frame.render_widget(BrailleGraph { values: &values, ramp: t.ramp }, area);
 }
 
+/// Draws a history that has no fixed top (rates, clocks, watts) scaled to its
+/// own peak in the visible window, and returns that peak (at least `floor`).
+pub(super) fn scaled_graph(frame: &mut Frame, t: &Theme, h: &History, area: Rect, floor: f64) -> f64 {
+    let raw: Vec<f64> = h.last(area.width as usize * 2).collect();
+    let peak = raw.iter().copied().fold(floor, f64::max);
+    let scaled: Vec<f64> = raw.iter().map(|v| v * 100.0 / peak).collect();
+    frame.render_widget(BrailleGraph { values: &scaled, ramp: t.ramp }, area);
+    peak
+}
+
 pub(super) fn waiting(frame: &mut Frame, t: &Theme, area: Rect) {
     let [mid] = Layout::vertical([Constraint::Length(1)]).flex(Flex::Center).areas(area);
     frame.render_widget(Paragraph::new("sampling…").centered().fg(t.muted), mid);
@@ -51,12 +61,15 @@ pub(super) fn waiting(frame: &mut Frame, t: &Theme, area: Rect) {
 fn cpu_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     let t = &app.theme;
     let now = app.metrics.now.as_ref();
-    let detail = match now {
-        Some(s) if s.freq_mhz > 0 => {
-            format!("{} · {:.2} GHz", app.cpu_brand, s.freq_mhz as f64 / 1000.0)
+    let mut detail = app.cpu_brand.clone();
+    if let Some(s) = now {
+        if s.freq_mhz > 0 {
+            detail += &format!(" · {:.2} GHz", s.freq_mhz as f64 / 1000.0);
         }
-        _ => app.cpu_brand.clone(),
-    };
+        if let Some(c) = s.sensors.cpu_temp {
+            detail += &format!(" · {c:.0}°C");
+        }
+    }
     let block = pane(t, PaneKind::Cpu, "CPU", Some(detail), focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);

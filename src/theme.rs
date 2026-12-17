@@ -57,7 +57,6 @@ pub enum PaneKind {
     Gpu,
     Processes,
     Sensors,
-    #[allow(dead_code)]
     Power,
     About,
     Other,

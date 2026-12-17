@@ -5,7 +5,7 @@ CPU, memory, disk and network views, nvtop-style GPU views for NVIDIA and
 AMD, s-tui-style sensors, and a neofetch-style About page.
 
 Status: early. Working: navigation, themes, config, the About page, and live
-CPU, memory, network and GPU views with braille history graphs. Next: sensors,
+CPU, memory, network, GPU and sensor views with braille history graphs. Next:
 processes, disks.
 
 ## GPUs
@@ -19,7 +19,19 @@ processes, disks.
 - A card whose runtime power state is `suspended` (a sleeping laptop dGPU) is
   shown as sleeping and not queried, so top_killer doesn't wake it up.
 
-Tested against fake sysfs trees and fake samples, not yet on real hardware.
+## Sensors
+
+The Sensors page shows CPU temperature, clock, utilisation and package power
+as graphs, and every hwmon chip's temperatures, fans, voltages and power in a
+list (scroll it with `↑ ↓` when the pane has focus).
+
+- CPU temperature comes from `coretemp` (Intel), `k10temp` or `zenpower`
+  (AMD), an ARM thermal zone, or `acpitz` as a last resort.
+- Package power comes from the RAPL energy counter, which most kernels only
+  let root read. Without it the power graph says so.
+
+GPU and sensor code is tested against fake sysfs trees and fake samples, not
+yet on real hardware.
 
 ## Run
 
@@ -32,7 +44,8 @@ cargo run --release
 | Key | Does |
 | --- | --- |
 | `1` … `9` | jump to a page |
-| `↑ ↓` / `j k` | move in the menu |
+| `↑ ↓` / `j k` | move in the menu, or scroll a list in the pane |
+| `PgUp` / `PgDn` | scroll a page at a time |
 | `Tab` | switch between the menu and the pane |
 | `Enter` / `→` | go into the pane |
 | `Esc` / `←` | back to the menu |
@@ -69,6 +82,7 @@ src/
   about.rs     system info for the About page
   collect.rs   background sampler thread (sysinfo)
   metrics.rs   latest sample and graph histories
+  sensors.rs   hwmon chips, CPU temperature, RAPL power
   gpu/         GPUs: discovery in sysfs, NVML, amdgpu, fdinfo processes, pci.ids names
   logo.rs      ASCII logos, picked by os-release ID
   ui/          drawing: bars, menu, panes, pages, braille graph

@@ -6,13 +6,11 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Row, Table};
 
-use super::graph::BrailleGraph;
-use super::monitor::{gib, graph, waiting};
+use super::monitor::{gib, graph, scaled_graph, waiting};
 use super::widgets::{meter, pane};
 use crate::app::App;
 use crate::collect::NetIf;
 use crate::gpu::{GpuProcess, GpuSample, Vendor};
-use crate::metrics::History;
 use crate::theme::{PaneKind, Theme};
 
 // ---------------------------------------------------------------- network
@@ -51,8 +49,9 @@ pub fn net_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     let [down_l, down_g, up_l, up_g] =
         Layout::vertical([Constraint::Length(1), Constraint::Fill(1), Constraint::Length(1), Constraint::Fill(1)])
             .areas(inner);
-    let rx_peak = rate_graph(frame, t, &h.rx, down_g);
-    let tx_peak = rate_graph(frame, t, &h.tx, up_g);
+    // At least 1 KiB/s full-scale, so an idle link stays flat.
+    let rx_peak = scaled_graph(frame, t, &h.rx, down_g, 1024.0);
+    let tx_peak = scaled_graph(frame, t, &h.tx, up_g, 1024.0);
     frame.render_widget(
         Paragraph::new(rate_line(t, inner.width, "▼", "down", n.rx_rate, n.rx_total, Some(rx_peak))),
         down_l,
@@ -121,16 +120,6 @@ fn rate_line(
         }
     }
     Line::from(spans)
-}
-
-/// Draws a rate history scaled to its own peak in the visible window, and
-/// returns that peak (at least 1 KiB/s, so an idle link stays flat).
-fn rate_graph(frame: &mut Frame, t: &Theme, h: &History, area: Rect) -> f64 {
-    let raw: Vec<f64> = h.last(area.width as usize * 2).collect();
-    let peak = raw.iter().copied().fold(1024.0, f64::max);
-    let scaled: Vec<f64> = raw.iter().map(|v| v * 100.0 / peak).collect();
-    frame.render_widget(BrailleGraph { values: &scaled, ramp: t.ramp }, area);
-    peak
 }
 
 // ---------------------------------------------------------------- gpu
@@ -345,7 +334,7 @@ fn labelled_meter(t: &Theme, label: &'static str, width: u16, pct: Option<f64>) 
     spans
 }
 
-fn centered(frame: &mut Frame, t: &Theme, area: Rect, msg: &str) {
+pub(super) fn centered(frame: &mut Frame, t: &Theme, area: Rect, msg: &str) {
     let [mid] = Layout::vertical([Constraint::Length(1)]).flex(Flex::Center).areas(area);
     frame.render_widget(Paragraph::new(msg.to_string()).centered().fg(t.muted), mid);
 }

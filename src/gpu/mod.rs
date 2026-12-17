@@ -229,8 +229,8 @@ mod tests {
     use super::*;
 
     /// Builds a fake sysfs with one awake AMD card and one sleeping NVIDIA card.
-    pub(crate) fn fake_sys() -> tempdir::TempDir {
-        let dir = tempdir::TempDir::new();
+    pub(crate) fn fake_sys() -> crate::testutil::TempDir {
+        let dir = crate::testutil::TempDir::new();
         let root = dir.path();
         let amd = root.join("class/drm/card0/device");
         fs::create_dir_all(amd.join("hwmon/hwmon3")).unwrap();
@@ -296,35 +296,5 @@ mod tests {
         assert_eq!(amd.fan_pct.map(|f| f.round()), Some(40.0));
         assert_eq!(amd.core_mhz, Some(2482));
         assert_eq!(amd.mem_mhz, Some(1249));
-    }
-
-    /// A self-deleting temporary directory, to avoid a dependency for tests.
-    pub(crate) mod tempdir {
-        use std::path::{Path, PathBuf};
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        pub struct TempDir(PathBuf);
-
-        impl TempDir {
-            pub fn new() -> Self {
-                static N: AtomicUsize = AtomicUsize::new(0);
-                let p = std::env::temp_dir().join(format!(
-                    "top_killer-test-{}-{}",
-                    std::process::id(),
-                    N.fetch_add(1, Ordering::Relaxed)
-                ));
-                std::fs::create_dir_all(&p).unwrap();
-                TempDir(p)
-            }
-            pub fn path(&self) -> &Path {
-                &self.0
-            }
-        }
-
-        impl Drop for TempDir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
     }
 }

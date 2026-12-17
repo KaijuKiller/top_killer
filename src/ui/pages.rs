@@ -21,6 +21,7 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         Page::Memory => super::monitor::memory_page(frame, app, area, focused),
         Page::Network => super::devices::network_page(frame, app, area, focused),
         Page::Gpu => super::devices::gpu_page(frame, app, area, focused),
+        Page::Sensors => super::sensors::sensors_page(frame, app, area, focused),
         page => placeholder(frame, &app.theme, page, area, focused),
     }
 }
@@ -28,9 +29,8 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
 fn placeholder(frame: &mut Frame, t: &Theme, page: Page, area: Rect, focused: bool) {
     let (kind, next) = match page {
         Page::Disks => (PaneKind::Other, "usage per mount, read and write speeds"),
-        Page::Sensors => (PaneKind::Sensors, "hwmon temperatures by chip, fans, power, frequency"),
         Page::Processes => (PaneKind::Processes, "sortable process table with GPU columns"),
-        Page::About | Page::Overview | Page::Cpu | Page::Memory | Page::Network | Page::Gpu => {
+        Page::About | Page::Overview | Page::Cpu | Page::Memory | Page::Network | Page::Gpu | Page::Sensors => {
             unreachable!("drawn elsewhere")
         }
     };

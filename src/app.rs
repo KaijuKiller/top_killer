@@ -1,5 +1,6 @@
 //! Application state and the main loop.
 
+use std::cell::Cell;
 use std::io::stdout;
 use std::time::Duration;
 
@@ -40,9 +41,15 @@ pub struct App {
     pub metrics: Metrics,
     /// CPU model, for pane titles.
     pub cpu_brand: String,
+    /// Top of the frequency graph, when cpufreq says.
+    pub cpu_max_mhz: Option<u64>,
     samples: Receiver<Snapshot>,
     /// Where each menu row was last drawn, for mouse clicks.
     pub menu_hits: Vec<(Rect, Page)>,
+    /// How far the page's scrollable list is scrolled, and how far it can go
+    /// (set while drawing, since only drawing knows the height).
+    pub scroll: u16,
+    pub scroll_max: Cell<u16>,
     running: bool,
 }
 
@@ -58,8 +65,11 @@ impl App {
             about: AboutInfo::collect(&sys),
             metrics: Metrics::default(),
             cpu_brand: sys.cpus().first().map(|c| collect::short_cpu_name(c.brand())).unwrap_or_default(),
+            cpu_max_mhz: crate::sensors::max_cpu_mhz(std::path::Path::new("/sys")),
             samples: collect::spawn(Duration::from_millis(config.refresh_ms()))?,
             menu_hits: Vec::new(),
+            scroll: 0,
+            scroll_max: Cell::new(0),
             running: true,
         })
     }
@@ -91,6 +101,25 @@ impl App {
     }
 
     pub fn on_key(&mut self, key: KeyEvent) {
+        let page = self.page;
+        self.handle_key(key);
+        self.reset_scroll_if_moved(page);
+    }
+
+    /// A new page starts at the top.
+    fn reset_scroll_if_moved(&mut self, from: Page) {
+        if self.page != from {
+            self.scroll = 0;
+            self.scroll_max.set(0);
+        }
+    }
+
+    fn scroll_by(&mut self, delta: i32) {
+        let max = i32::from(self.scroll_max.get());
+        self.scroll = (i32::from(self.scroll) + delta).clamp(0, max) as u16;
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if self.show_help {
             // Any of these closes the help popup; nothing else gets through it.
@@ -123,11 +152,23 @@ impl App {
                 self.focus = Focus::Content
             }
             KeyCode::Left | KeyCode::Char('h') if self.focus == Focus::Content => self.focus = Focus::Menu,
+            KeyCode::Up | KeyCode::Char('k') => self.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.scroll_by(1),
+            KeyCode::PageUp => self.scroll_by(-10),
+            KeyCode::PageDown => self.scroll_by(10),
+            KeyCode::Home => self.scroll = 0,
+            KeyCode::End => self.scroll = self.scroll_max.get(),
             _ => {}
         }
     }
 
     fn on_mouse(&mut self, mouse: MouseEvent) {
+        let page = self.page;
+        self.handle_mouse(mouse);
+        self.reset_scroll_if_moved(page);
+    }
+
+    fn handle_mouse(&mut self, mouse: MouseEvent) {
         if self.show_help {
             return;
         }
@@ -141,6 +182,8 @@ impl App {
             }
             MouseEventKind::ScrollDown if self.focus == Focus::Menu => self.page = self.page.next(),
             MouseEventKind::ScrollUp if self.focus == Focus::Menu => self.page = self.page.prev(),
+            MouseEventKind::ScrollDown => self.scroll_by(3),
+            MouseEventKind::ScrollUp => self.scroll_by(-3),
             _ => {}
         }
     }

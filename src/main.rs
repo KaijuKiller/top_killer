@@ -6,6 +6,9 @@ mod gpu;
 mod logo;
 mod metrics;
 mod page;
+mod sensors;
+#[cfg(test)]
+mod testutil;
 mod theme;
 mod ui;
 

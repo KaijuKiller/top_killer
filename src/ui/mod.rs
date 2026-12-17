@@ -6,6 +6,7 @@ mod devices;
 mod graph;
 mod monitor;
 mod pages;
+mod sensors;
 mod widgets;
 
 use ratatui::Frame;
@@ -145,7 +146,8 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let rows: &[(&str, &str)] = &[
         ("1 … 9", "jump to a page"),
-        ("↑ ↓  j k", "move in the menu"),
+        ("↑ ↓  j k", "move in the menu, or scroll"),
+        ("PgUp PgDn", "scroll a page at a time"),
         ("Tab", "switch between menu and pane"),
         ("Enter  →", "go into the pane"),
         ("Esc  ←", "back to the menu"),
@@ -226,6 +228,7 @@ mod tests {
 
     /// Fills the histories with a made-up load so the graphs have something to draw.
     fn fake_samples(app: &mut App) {
+        app.cpu_max_mhz = Some(5700);
         use crate::collect::NetIf;
         use crate::gpu::{GpuProcess, GpuReading, GpuSample, Vendor};
         for i in 0..300 {
@@ -256,6 +259,51 @@ mod tests {
             dgpu.dec = Some(0.0);
             let mut igpu = GpuSample::empty("0000:0c:00.0".into(), "AMD Radeon 780M".into(), Vendor::Amd);
             igpu.awake = false;
+            let r = |label: &str, kind, value, high, crit| crate::sensors::Reading {
+                label: label.into(),
+                kind,
+                value,
+                high,
+                crit,
+            };
+            use crate::sensors::{Chip, Kind::*};
+            let cpu_t = 58.0 + 14.0 * (x / 8.0).sin();
+            let sensors = crate::sensors::SensorReading {
+                chips: vec![
+                    Chip {
+                        name: "k10temp".into(),
+                        readings: vec![
+                            r("Tctl", Temp, cpu_t, Some(95.0), None),
+                            r("Tccd1", Temp, cpu_t - 9.0, None, None),
+                            r("Tccd2", Temp, cpu_t - 11.0, None, None),
+                        ],
+                    },
+                    Chip { name: "nvme".into(), readings: vec![r("Composite", Temp, 38.9, Some(81.85), Some(84.85))] },
+                    Chip {
+                        name: "amdgpu".into(),
+                        readings: vec![
+                            r("edge", Temp, 64.0, Some(100.0), Some(105.0)),
+                            r("junction", Temp, 88.0, Some(110.0), Some(115.0)),
+                            r("fan1", Fan, 1480.0, None, None),
+                            r("PPT", Power, 212.4, None, None),
+                            r("vddgfx", Volt, 0.925, None, None),
+                        ],
+                    },
+                    Chip {
+                        name: "nct6798".into(),
+                        readings: vec![
+                            r("CPUTIN", Temp, 41.5, Some(80.0), None),
+                            r("SYSTIN", Temp, 33.0, None, None),
+                            r("fan1", Fan, 0.0, None, None),
+                            r("fan2", Fan, 1135.0, None, None),
+                            r("in0", Volt, 1.032, None, None),
+                        ],
+                    },
+                ],
+                cpu_temp: Some(cpu_t),
+                cpu_power_w: Some(45.0 + 30.0 * (x / 8.0).sin()),
+                power_note: None,
+            };
             let gpu = GpuReading {
                 gpus: vec![dgpu, igpu],
                 procs: vec![
@@ -288,6 +336,7 @@ mod tests {
                 swap_total: 8 * 1024u64.pow(3),
                 net,
                 gpu,
+                sensors,
             });
         }
     }
@@ -301,13 +350,33 @@ mod tests {
         println!("{}", render(&mut app, 120, 34));
     }
 
-    /// `cargo test print_devices -- --ignored --nocapture` prints the Network and GPU pages.
+    #[test]
+    fn sensor_list_scrolls_within_bounds() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent};
+        let mut app = App::new(&Config::default()).unwrap();
+        fake_samples(&mut app);
+        app.page = Page::Sensors;
+        app.focus = crate::app::Focus::Content;
+        render(&mut app, 120, 20);
+        let max = app.scroll_max.get();
+        assert!(max > 0, "20 rows can't hold every sensor");
+        for _ in 0..100 {
+            app.on_key(KeyEvent::from(KeyCode::Down));
+        }
+        assert_eq!(app.scroll, max);
+        let bottom = render(&mut app, 120, 20);
+        assert!(bottom.contains("in0"), "the last sensor is visible at the bottom");
+        app.on_key(KeyEvent::from(KeyCode::Char('1')));
+        assert_eq!(app.scroll, 0, "a new page starts at the top");
+    }
+
+    /// `cargo test print_devices -- --ignored --nocapture` prints the Network, GPU and Sensors pages.
     #[test]
     #[ignore]
     fn print_devices() {
         let mut app = App::new(&Config::default()).unwrap();
         fake_samples(&mut app);
-        for page in [Page::Network, Page::Gpu] {
+        for page in [Page::Network, Page::Gpu, Page::Sensors] {
             app.page = page;
             println!("{}", render(&mut app, 120, 34));
         }

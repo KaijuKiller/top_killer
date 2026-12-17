@@ -65,6 +65,10 @@ pub struct Metrics {
     pub cpu: History,
     pub mem: History,
     pub swap: History,
+    /// Highest core clock in MHz, CPU temperature in °C, package power in W.
+    pub freq: History,
+    pub cpu_temp: History,
+    pub cpu_power: History,
     /// Keyed by interface name.
     pub net: HashMap<String, NetHistory>,
     /// Keyed by PCI address.
@@ -78,6 +82,9 @@ impl Default for Metrics {
             cpu: History::new(HISTORY_LEN),
             mem: History::new(HISTORY_LEN),
             swap: History::new(HISTORY_LEN),
+            freq: History::rate(HISTORY_LEN),
+            cpu_temp: History::new(HISTORY_LEN),
+            cpu_power: History::rate(HISTORY_LEN),
             net: HashMap::new(),
             gpu: HashMap::new(),
         }
@@ -89,6 +96,14 @@ impl Metrics {
         self.cpu.push(s.cpu_total);
         self.mem.push(s.mem_pct());
         self.swap.push(s.swap_pct());
+        self.freq.push(s.freq_mhz as f64);
+        // Missing sensors leave their graphs empty rather than drawing zeros.
+        if let Some(t) = s.sensors.cpu_temp {
+            self.cpu_temp.push(t);
+        }
+        if let Some(w) = s.sensors.cpu_power_w {
+            self.cpu_power.push(w);
+        }
         for n in &s.net {
             let h = self
                 .net
