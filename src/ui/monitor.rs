@@ -21,9 +21,17 @@ pub fn overview(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     let gpu_h = if gpus.is_empty() || area.height < 24 { 0 } else { (area.height / 4).max(6) };
     let [cpu, middle, gpu] =
         Layout::vertical([Constraint::Percentage(45), Constraint::Min(6), Constraint::Length(gpu_h)]).areas(area);
-    let [mem, net] = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(middle);
+    let [left, net] = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(middle);
+    // Memory over disks, as btop does, when there's height for both.
+    let disk_rows = app.metrics.now.as_ref().map_or(0, |s| s.disks.len() as u16);
+    // Memory needs 5 rows (ram, swap, a graph line); disks get the rest, up to one row per mount.
+    let disk_h = if left.height >= 10 && disk_rows > 0 { (disk_rows + 3).min(left.height - 5) } else { 0 };
+    let [mem, disks] = Layout::vertical([Constraint::Min(5), Constraint::Length(disk_h)]).areas(left);
     cpu_pane(frame, app, cpu, focused);
     memory_pane(frame, app, mem, false);
+    if disk_h > 0 {
+        super::disks::disks_compact(frame, app, disks);
+    }
     super::devices::net_pane(frame, app, net, false);
     if gpu_h > 0 {
         super::devices::gpu_row(frame, app, gpus, gpu);

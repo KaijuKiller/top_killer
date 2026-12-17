@@ -96,7 +96,7 @@ fn interface_table(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Table::new(rows, widths).header(header).column_spacing(2).block(block), area);
 }
 
-fn rate_line(
+pub(super) fn rate_line(
     t: &Theme,
     width: u16,
     arrow: &'static str,

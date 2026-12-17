@@ -1,4 +1,4 @@
-//! Page bodies. Only About is real so far; the others show what comes next.
+//! Page bodies: About here, the rest in their own modules.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
@@ -23,35 +23,8 @@ pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
         Page::Gpu => super::devices::gpu_page(frame, app, area, focused),
         Page::Sensors => super::sensors::sensors_page(frame, app, area, focused),
         Page::Processes => super::processes::processes_page(frame, app, area, focused),
-        page => placeholder(frame, &app.theme, page, area, focused),
+        Page::Disks => super::disks::disks_page(frame, app, area, focused),
     }
-}
-
-fn placeholder(frame: &mut Frame, t: &Theme, page: Page, area: Rect, focused: bool) {
-    let (kind, next) = match page {
-        Page::Disks => (PaneKind::Other, "usage per mount, read and write speeds"),
-        Page::About
-        | Page::Overview
-        | Page::Cpu
-        | Page::Memory
-        | Page::Network
-        | Page::Gpu
-        | Page::Sensors
-        | Page::Processes => {
-            unreachable!("drawn elsewhere")
-        }
-    };
-    let title = page.label().to_uppercase();
-    let block = pane(t, kind, &title, None, focused);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    let lines = vec![
-        Line::from(Span::styled("Not built yet", Style::new().fg(t.fg).bold())),
-        Line::raw(""),
-        Line::from(Span::styled(next, Style::new().fg(t.muted))),
-    ];
-    let [mid] = Layout::vertical([Constraint::Length(lines.len() as u16)]).flex(Flex::Center).areas(inner);
-    frame.render_widget(Paragraph::new(lines).centered(), mid);
 }
 
 fn about(frame: &mut Frame, app: &App, area: Rect, focused: bool) {

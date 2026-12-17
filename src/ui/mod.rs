@@ -3,6 +3,7 @@
 //! and a one-line status bar of `[bracketed]` fields.
 
 mod devices;
+mod disks;
 mod graph;
 mod monitor;
 mod pages;
@@ -216,6 +217,7 @@ mod tests {
                 assert!(screen.contains("top_killer"));
                 let title = match page {
                     Page::Overview => "CPU".to_string(),
+                    Page::Disks => "DISK I/O".to_string(),
                     p => p.label().to_uppercase(),
                 };
                 assert!(screen.contains(&title), "{page:?} title missing");
@@ -343,6 +345,7 @@ mod tests {
                 gpu,
                 sensors,
                 procs: fake_procs(i),
+                disks: fake_disks(x),
             });
         }
     }
@@ -354,6 +357,33 @@ mod tests {
         let mut app = App::new(&Config::default()).unwrap();
         fake_samples(&mut app);
         println!("{}", render(&mut app, 120, 34));
+    }
+
+    fn fake_disks(x: f64) -> Vec<crate::collect::DiskInfo> {
+        let gib = 1024u64.pow(3);
+        let d = |device: &str, mount: &str, fs: &str, kind, total: u64, avail: u64, r: f64, w: f64| {
+            crate::collect::DiskInfo {
+                device: device.into(),
+                mount: mount.into(),
+                fs: fs.into(),
+                kind,
+                removable: mount.starts_with("/run/media"),
+                total,
+                avail,
+                read_rate: r,
+                write_rate: w,
+                read_total: 812 * gib,
+                write_total: 1430 * gib,
+            }
+        };
+        let r = 40e6 * (1.0 + (x / 6.0).sin()).max(0.0);
+        let w = 12e6 * (1.0 + (x / 4.0).cos()).max(0.0);
+        vec![
+            d("/dev/nvme0n1p2", "/", "btrfs", "ssd", 930 * gib, 412 * gib, r, w),
+            d("/dev/nvme0n1p1", "/boot", "vfat", "ssd", gib, gib * 7 / 10, 0.0, 0.0),
+            d("/dev/nvme0n1p2", "/home", "btrfs", "ssd", 930 * gib, 412 * gib, r, w),
+            d("/dev/sda1", "/run/media/entropy/backup", "ext4", "hdd", 3726 * gib, 380 * gib, 0.0, 2e5),
+        ]
     }
 
     fn fake_procs(i: usize) -> Vec<crate::procs::ProcInfo> {
@@ -472,7 +502,7 @@ mod tests {
     fn print_devices() {
         let mut app = App::new(&Config::default()).unwrap();
         fake_samples(&mut app);
-        for page in [Page::Network, Page::Gpu, Page::Sensors, Page::Processes] {
+        for page in [Page::Network, Page::Gpu, Page::Sensors, Page::Processes, Page::Disks] {
             app.page = page;
             println!("{}", render(&mut app, 120, 34));
         }

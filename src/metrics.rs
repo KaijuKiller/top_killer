@@ -69,6 +69,9 @@ pub struct Metrics {
     pub freq: History,
     pub cpu_temp: History,
     pub cpu_power: History,
+    /// Read and write bytes per second across all disks.
+    pub disk_read: History,
+    pub disk_write: History,
     /// Keyed by interface name.
     pub net: HashMap<String, NetHistory>,
     /// Keyed by PCI address.
@@ -85,6 +88,8 @@ impl Default for Metrics {
             freq: History::rate(HISTORY_LEN),
             cpu_temp: History::new(HISTORY_LEN),
             cpu_power: History::rate(HISTORY_LEN),
+            disk_read: History::rate(HISTORY_LEN),
+            disk_write: History::rate(HISTORY_LEN),
             net: HashMap::new(),
             gpu: HashMap::new(),
         }
@@ -97,6 +102,9 @@ impl Metrics {
         self.mem.push(s.mem_pct());
         self.swap.push(s.swap_pct());
         self.freq.push(s.freq_mhz as f64);
+        let io = crate::collect::disk_io(&s.disks);
+        self.disk_read.push(io.read_rate);
+        self.disk_write.push(io.write_rate);
         // Missing sensors leave their graphs empty rather than drawing zeros.
         if let Some(t) = s.sensors.cpu_temp {
             self.cpu_temp.push(t);

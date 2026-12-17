@@ -59,12 +59,9 @@ pub enum PaneKind {
     Sensors,
     Power,
     About,
-    Other,
+    Disks,
 }
 
-// Some roles (raised, ok/warn/error, the graph ramp) are for the collectors and
-// graphs that come next.
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct Theme {
     pub kind: ThemeKind,
@@ -109,7 +106,7 @@ pub struct PaneColors {
     pub sensors: Color,
     pub power: Color,
     pub about: Color,
-    pub other: Color,
+    pub disks: Color,
 }
 
 const fn rgb(hex: u32) -> Color {
@@ -196,7 +193,7 @@ impl Theme {
                 sensors: rgb(0xff7b72),
                 power: rgb(0xbc8cff),
                 about: rgb(0x58a6ff),
-                other: rgb(0x8b949e),
+                disks: rgb(0x56d4dd),
             }),
             bright_details: false,
         }
@@ -215,7 +212,7 @@ impl Theme {
                 PaneKind::Sensors => c.sensors,
                 PaneKind::Power => c.power,
                 PaneKind::About => c.about,
-                PaneKind::Other => c.other,
+                PaneKind::Disks => c.disks,
             },
         }
     }

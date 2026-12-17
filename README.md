@@ -4,9 +4,17 @@ A terminal system monitor for Entropy_OS, built with ratatui: btop-style
 CPU, memory, disk and network views, nvtop-style GPU views for NVIDIA and
 AMD, s-tui-style sensors, and a neofetch-style About page.
 
-Status: early. Working: navigation, themes, config, the About page, and live
-CPU, memory, network, GPU, sensor and process views with braille history
-graphs. Next: disks.
+Status: every page works: Overview, CPU, Memory, Disks, Network, GPU,
+Sensors, Processes and About, with braille history graphs. GPU and sensor
+code is tested against fake data so far, not real hardware.
+
+## Disks
+
+The Disks page graphs read and write speed across all disks and lists each
+mounted filesystem with a usage meter, size, free space and its device's
+read and write speed. A device mounted more than once (btrfs subvolumes)
+counts once in the totals. Snap and AppImage images (squashfs), overlays and
+ISO images are left out. The Overview shows space per mount under memory.
 
 ## GPUs
 

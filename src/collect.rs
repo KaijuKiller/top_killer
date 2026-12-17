@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use sysinfo::{Networks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
+use sysinfo::{DiskKind, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
 
 use crate::gpu::{GpuMonitor, GpuReading};
 use crate::procs::{self, ProcInfo};
@@ -30,8 +30,62 @@ pub struct Snapshot {
     pub net: Vec<NetIf>,
     pub gpu: GpuReading,
     pub sensors: SensorReading,
+    /// Mounted filesystems, in mount-point order.
+    pub disks: Vec<DiskInfo>,
     /// Every process, unsorted.
     pub procs: Vec<ProcInfo>,
+}
+
+/// One mounted filesystem.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DiskInfo {
+    /// Block device, e.g. `/dev/nvme0n1p2`.
+    pub device: String,
+    pub mount: String,
+    pub fs: String,
+    /// `ssd`, `hdd` or empty when unknown.
+    pub kind: &'static str,
+    pub removable: bool,
+    pub total: u64,
+    pub avail: u64,
+    /// Bytes per second since the last sample.
+    pub read_rate: f64,
+    pub write_rate: f64,
+    /// Bytes since boot.
+    pub read_total: u64,
+    pub write_total: u64,
+}
+
+impl DiskInfo {
+    pub fn used(&self) -> u64 {
+        self.total.saturating_sub(self.avail)
+    }
+
+    pub fn used_pct(&self) -> f64 {
+        pct(self.used(), self.total)
+    }
+}
+
+/// Read and write across all disks, counting each device once (a btrfs
+/// volume mounted three times is still one device).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DiskIo {
+    pub read_rate: f64,
+    pub write_rate: f64,
+    pub read_total: u64,
+    pub write_total: u64,
+    pub devices: usize,
+}
+
+pub fn disk_io(disks: &[DiskInfo]) -> DiskIo {
+    let mut seen = std::collections::HashSet::new();
+    disks.iter().filter(|d| seen.insert(d.device.as_str())).fold(DiskIo::default(), |io, d| DiskIo {
+        read_rate: io.read_rate + d.read_rate,
+        write_rate: io.write_rate + d.write_rate,
+        read_total: io.read_total + d.read_total,
+        write_total: io.write_total + d.write_total,
+        devices: io.devices + 1,
+    })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -67,6 +121,7 @@ pub fn spawn(interval: Duration) -> color_eyre::Result<Receiver<Snapshot>> {
     let interval = interval.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
     let mut networks = Networks::new_with_refreshed_list()?;
     let mut users = Users::new_with_refreshed_list()?;
+    let mut disks = Disks::new_with_refreshed_list()?;
     thread::Builder::new().name("collector".into()).spawn(move || {
         // NVML is opened here, in the thread that uses it.
         let mut gpus = GpuMonitor::new();
@@ -90,10 +145,12 @@ pub fn spawn(interval: Duration) -> color_eyre::Result<Receiver<Snapshot>> {
                 users.refresh();
             }
             networks.refresh(true);
+            disks.refresh(true);
             let secs = last.elapsed().as_secs_f64().max(0.001);
             last = Instant::now();
             let mut snap = sample(&sys);
             snap.net = net(&networks, secs);
+            snap.disks = disk_list(&disks, secs);
             snap.gpu = gpus.sample();
             snap.sensors = sensors.sample();
             snap.procs = procs::read(&sys, &users, &snap.gpu.procs);
@@ -131,9 +188,42 @@ fn sample(sys: &System) -> Snapshot {
         swap_total: sys.total_swap(),
         net: Vec::new(),
         sensors: SensorReading::default(),
+        disks: Vec::new(),
         procs: Vec::new(),
         gpu: GpuReading::default(),
     }
+}
+
+/// Filesystems people care about: no read-only snap/AppImage images, nothing empty.
+fn disk_list(disks: &Disks, secs: f64) -> Vec<DiskInfo> {
+    let mut out: Vec<DiskInfo> = disks
+        .iter()
+        .filter(|d| d.total_space() > 0)
+        .filter(|d| !matches!(d.file_system().to_str(), Some("squashfs" | "overlay" | "iso9660")))
+        .map(|d| {
+            let io = d.usage();
+            DiskInfo {
+                device: d.name().to_string_lossy().into_owned(),
+                mount: d.mount_point().to_string_lossy().into_owned(),
+                fs: d.file_system().to_string_lossy().into_owned(),
+                kind: match d.kind() {
+                    DiskKind::SSD => "ssd",
+                    DiskKind::HDD => "hdd",
+                    _ => "",
+                },
+                removable: d.is_removable(),
+                total: d.total_space(),
+                avail: d.available_space(),
+                read_rate: io.read_bytes as f64 / secs,
+                write_rate: io.written_bytes as f64 / secs,
+                read_total: io.total_read_bytes,
+                write_total: io.total_written_bytes,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.mount.cmp(&b.mount));
+    out.dedup_by(|a, b| a.mount == b.mount);
+    out
 }
 
 fn net(networks: &Networks, secs: f64) -> Vec<NetIf> {
@@ -155,6 +245,24 @@ fn net(networks: &Networks, secs: f64) -> Vec<NetIf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_io_counts_each_device_once() {
+        let d = |device: &str, mount: &str, r: f64| DiskInfo {
+            device: device.into(),
+            mount: mount.into(),
+            read_rate: r,
+            read_total: 10,
+            ..Default::default()
+        };
+        let io = disk_io(&[d("/dev/sda2", "/", 100.0), d("/dev/sda2", "/home", 100.0), d("/dev/sdb1", "/data", 5.0)]);
+        assert_eq!(io.devices, 2);
+        assert_eq!(io.read_rate, 105.0);
+        assert_eq!(io.read_total, 20);
+        let used = DiskInfo { total: 200, avail: 50, ..Default::default() };
+        assert_eq!(used.used(), 150);
+        assert_eq!(used.used_pct(), 75.0);
+    }
 
     #[test]
     fn cpu_names() {
