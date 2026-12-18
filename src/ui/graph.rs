@@ -25,6 +25,13 @@ pub fn cell(l: usize, r: usize) -> char {
     char::from_u32(0x2800 + bits).unwrap_or(' ')
 }
 
+/// Dots lit for a 0–100 value in a graph `levels` dots tall. Anything above
+/// zero lights at least one, so an idle CPU at 1% still draws a baseline
+/// instead of an empty pane.
+fn height(v: f64, levels: usize) -> usize {
+    if v > 0.0 { (((v / 100.0) * levels as f64).round() as usize).clamp(1, levels) } else { 0 }
+}
+
 impl Widget for BrailleGraph<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         if area.is_empty() {
@@ -38,11 +45,8 @@ impl Widget for BrailleGraph<'_> {
         let skip = self.values.len().saturating_sub(wanted);
         let shown = &self.values[skip..];
         let offset = wanted - shown.len(); // empty samples on the left
-        let dots = |i: usize| -> usize {
-            i.checked_sub(offset)
-                .and_then(|j| shown.get(j))
-                .map_or(0, |v| ((v / 100.0) * levels as f64).round() as usize)
-        };
+        let dots =
+            |i: usize| -> usize { i.checked_sub(offset).and_then(|j| shown.get(j)).map_or(0, |v| height(*v, levels)) };
         for col in 0..cols {
             let (a, b) = (dots(col * 2), dots(col * 2 + 1));
             for row in 0..rows {
@@ -83,5 +87,13 @@ mod tests {
         assert_eq!(buf[(0, 1)].symbol(), "⣿");
         assert_eq!(buf[(1, 0)].symbol(), " "); // 0 and 50%: top row empty
         assert_eq!(buf[(1, 1)].symbol(), "⢸"); // right column half = bottom row full
+    }
+
+    #[test]
+    fn small_values_still_show() {
+        assert_eq!(height(0.0, 40), 0);
+        assert_eq!(height(0.98, 40), 1, "an idle CPU draws a baseline");
+        assert_eq!(height(50.0, 40), 20);
+        assert_eq!(height(150.0, 40), 40);
     }
 }
