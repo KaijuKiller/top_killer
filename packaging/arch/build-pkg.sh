@@ -22,6 +22,8 @@ pkg="$work/pkg"
 install -Dm755 target/release/top_killer "$pkg/usr/bin/top_killer"
 strip --strip-all "$pkg/usr/bin/top_killer"
 install -Dm644 README.md "$pkg/usr/share/doc/$pkgname/README.md"
+install -Dm644 assets/top_killer.desktop "$pkg/usr/share/applications/top_killer.desktop"
+install -Dm644 assets/top_killer.svg "$pkg/usr/share/icons/hicolor/scalable/apps/top_killer.svg"
 
 size=$(du -sb --apparent-size "$pkg" | cut -f1)
 builddate=$(date +%s)

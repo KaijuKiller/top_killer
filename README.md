@@ -69,6 +69,9 @@ Or install a prebuilt package with `sudo pacman -U top_killer-<ver>-x86_64.pkg.t
 `packaging/arch/build-pkg.sh` builds that package on a machine without
 makepkg; it lands in `dist/`. Remove it with `sudo pacman -R top_killer`.
 
+The package adds top_killer to your app menu (System › Monitor) with its
+icon; it opens in your terminal.
+
 ## Run from the source
 
 ```bash

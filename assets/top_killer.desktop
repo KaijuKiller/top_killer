@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=top_killer
+GenericName=System Monitor
+Comment=CPU, memory, disks, network, GPUs, sensors and processes
+Exec=top_killer
+Icon=top_killer
+Terminal=true
+Categories=System;Monitor;ConsoleOnly;
+Keywords=monitor;cpu;gpu;nvidia;amd;temperature;sensors;processes;task;manager;

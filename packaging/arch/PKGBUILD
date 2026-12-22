@@ -4,7 +4,7 @@
 # Elsewhere:    packaging/arch/build-pkg.sh   (same package, without makepkg)
 
 pkgname=top_killer
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc="Terminal system monitor: CPU, memory, disks, network, NVIDIA and AMD GPUs, sensors, processes"
 arch=('x86_64')
@@ -43,4 +43,6 @@ package() {
   cd "$pkgname"
   install -Dm755 target/release/top_killer "$pkgdir/usr/bin/top_killer"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 assets/top_killer.desktop "$pkgdir/usr/share/applications/top_killer.desktop"
+  install -Dm644 assets/top_killer.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/top_killer.svg"
 }
