@@ -4,9 +4,13 @@ use std::fs;
 
 const PATHS: [&str; 3] = ["/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids"];
 
+/// Overrides PATHS, for systems that keep the database elsewhere (NixOS).
+const ENV: &str = "TOP_KILLER_PCI_IDS";
+
 /// Name for a vendor/device pair (lowercase hex, no `0x`), if the database has it.
 pub fn lookup(vendor: &str, device: &str) -> Option<String> {
-    let text = PATHS.iter().find_map(|p| fs::read_to_string(p).ok())?;
+    let from_env = std::env::var_os(ENV).and_then(|p| fs::read_to_string(p).ok());
+    let text = from_env.or_else(|| PATHS.iter().find_map(|p| fs::read_to_string(p).ok()))?;
     lookup_in(&text, vendor, device)
 }
 

@@ -2,6 +2,9 @@
 name = "top_killer"
 version = "0.1.2"
 edition = "2024"
+description = "Terminal system monitor: CPU, memory, disks, network, NVIDIA and AMD GPUs, sensors, processes"
+homepage = "https://github.com/KaijuKiller/top_killer"
+repository = "https://github.com/KaijuKiller/top_killer"
 
 [dependencies]
 color-eyre = "0.6.5"
@@ -12,3 +15,25 @@ ratatui = "0.30.2"
 serde = { version = "1.0.230", features = ["derive"] }
 sysinfo = "0.40.5"
 toml = "1.2.3"
+
+[profile.release]
+strip = true
+
+[package.metadata.deb]
+maintainer = "KaijuKiller"
+copyright = "KaijuKiller"
+extended-description = """\
+A terminal system monitor: CPU, memory, disks, network, NVIDIA and AMD GPUs, \
+hardware sensors and processes in one ratatui interface, with a neofetch-style \
+About page."""
+section = "admin"
+priority = "optional"
+# Built against glibc 2.28 (packaging/release.sh); it needs nothing else.
+depends = "libc6 (>= 2.28)"
+recommends = "hwdata | pci.ids"
+assets = [
+  ["target/release/top_killer", "usr/bin/", "755"],
+  ["assets/top_killer.desktop", "usr/share/applications/", "644"],
+  ["assets/top_killer.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+  ["README.md", "usr/share/doc/top-killer/README.md", "644"],
+]

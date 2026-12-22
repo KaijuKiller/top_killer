@@ -1,0 +1,61 @@
+# Builds every package when a version tag (v0.1.2, ...) is pushed and
+# attaches them to a GitHub release for that tag:
+#   tarballs and .debs for x86_64 and aarch64, the Arch package, SHA256SUMS.
+# Also checks that the Nix flake builds. Run it by hand (Actions > release >
+# Run workflow) to build without publishing; the files are kept as artifacts.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add clippy rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix build .#default -L
+      - run: test -x result/bin/top_killer && test -f result/share/applications/top_killer.desktop
+
+  packages:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+          pip install ziglang
+          cargo install --locked cargo-zigbuild cargo-deb
+          sudo apt-get update && sudo apt-get install -y libarchive-tools zstd
+      - name: Tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but Cargo.toml says $ver"; exit 1; }
+      - run: packaging/arch/build-pkg.sh
+      - run: packaging/release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --title "top_killer $GITHUB_REF_NAME" --generate-notes

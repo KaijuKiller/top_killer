@@ -58,19 +58,55 @@ yet on real hardware.
 
 ## Install
 
-On Arch (or an Arch-based distro such as Entropy_OS), build and install the
-pacman package from the PKGBUILD:
+Packages for each release are on the
+[releases page](https://github.com/KaijuKiller/top_killer/releases), for
+x86_64 and aarch64 (ARM). They need glibc 2.28 or newer, so any distro from
+about 2019 on. Each adds top_killer to your app menu (System › Monitor) with
+its icon; it opens in your terminal.
+
+**Arch, Manjaro, EndeavourOS**
 
 ```bash
-cd packaging/arch && makepkg -si
+sudo pacman -U top_killer-<ver>-1-x86_64.pkg.tar.zst
 ```
 
-Or install a prebuilt package with `sudo pacman -U top_killer-<ver>-x86_64.pkg.tar.zst`.
-`packaging/arch/build-pkg.sh` builds that package on a machine without
-makepkg; it lands in `dist/`. Remove it with `sudo pacman -R top_killer`.
+or build it yourself: `cd packaging/arch && makepkg -si`.
 
-The package adds top_killer to your app menu (System › Monitor) with its
-icon; it opens in your terminal.
+**Debian, Ubuntu, Mint, Pop!_OS** (the package is named `top-killer`; Debian
+names can't have underscores, the command is still `top_killer`)
+
+```bash
+sudo apt install ./top-killer_<ver>-1_amd64.deb
+```
+
+**Entropy_OS, NixOS, or anywhere with Nix**
+
+```bash
+nix run github:KaijuKiller/top_killer
+```
+
+To install it on NixOS, add the flake as an input and put
+`inputs.top_killer.packages.${pkgs.system}.default` in
+`environment.systemPackages`, or use its `overlays.default`.
+
+**Any other Linux:** unpack the tarball and run its installer:
+
+```bash
+tar xzf top_killer-<ver>-x86_64-linux.tar.gz
+cd top_killer-<ver>-x86_64-linux && sudo ./install.sh
+```
+
+`PREFIX=~/.local ./install.sh` installs it just for you, without sudo;
+`./install.sh --uninstall` removes it.
+
+### Building the packages
+
+- `packaging/release.sh`: tarballs and .debs for both architectures, in `dist/`
+  (needs cargo-zigbuild, zig and cargo-deb; see the script).
+- `packaging/arch/build-pkg.sh`: the Arch package without makepkg.
+- `nix build .#default`: the Nix package.
+- Pushing a tag such as `v0.1.3` runs `.github/workflows/release.yml`, which
+  builds all of them and attaches them to a GitHub release.
 
 ## Run from the source
 
