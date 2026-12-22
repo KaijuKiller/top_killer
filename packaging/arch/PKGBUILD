@@ -4,7 +4,7 @@
 # Elsewhere:    packaging/arch/build-pkg.sh   (same package, without makepkg)
 
 pkgname=top_killer
-pkgver=0.1.2
+pkgver=0.1.3
 pkgrel=1
 pkgdesc="Terminal system monitor: CPU, memory, disks, network, NVIDIA and AMD GPUs, sensors, processes"
 arch=('x86_64')

@@ -1,6 +1,6 @@
 [package]
 name = "top_killer"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "Terminal system monitor: CPU, memory, disks, network, NVIDIA and AMD GPUs, sensors, processes"
 homepage = "https://github.com/KaijuKiller/top_killer"
