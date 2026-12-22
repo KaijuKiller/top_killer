@@ -176,3 +176,21 @@ src/
   logo.rs      ASCII logos, picked by os-release ID
   ui/          drawing: bars, menu, panes, pages, braille graph
 ```
+
+## License
+
+Copyright (c) 2026 kaiju_killer.
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
+
+at your option.
+
+Release binaries are statically linked with third-party Rust crates and the
+Rust standard library. Their licenses and notices are listed in
+[THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) and
+[packaging/RUST-STD-LICENSES.html](packaging/RUST-STD-LICENSES.html), and ship
+inside every release package. `packaging/gen-third-party.py` regenerates the
+first after a dependency change.

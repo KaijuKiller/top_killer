@@ -9,8 +9,7 @@ pkgrel=1
 pkgdesc="Terminal system monitor: CPU, memory, disks, network, NVIDIA and AMD GPUs, sensors, processes"
 arch=('x86_64')
 url="https://github.com/KaijuKiller/top_killer"
-# No licence has been chosen for the project yet.
-license=('LicenseRef-unknown')
+license=('MIT OR Apache-2.0')
 depends=('glibc' 'gcc-libs')
 makedepends=('cargo' 'git')
 optdepends=(
@@ -45,4 +44,6 @@ package() {
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 assets/top_killer.desktop "$pkgdir/usr/share/applications/top_killer.desktop"
   install -Dm644 assets/top_killer.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/top_killer.svg"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+    LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md packaging/RUST-STD-LICENSES.html
 }

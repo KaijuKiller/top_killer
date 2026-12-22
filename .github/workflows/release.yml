@@ -22,6 +22,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: THIRD-PARTY-LICENSES.md is up to date
+        run: python3 packaging/gen-third-party.py | diff -u THIRD-PARTY-LICENSES.md -
 
   nix:
     runs-on: ubuntu-latest

@@ -24,6 +24,8 @@ strip --strip-all "$pkg/usr/bin/top_killer"
 install -Dm644 README.md "$pkg/usr/share/doc/$pkgname/README.md"
 install -Dm644 assets/top_killer.desktop "$pkg/usr/share/applications/top_killer.desktop"
 install -Dm644 assets/top_killer.svg "$pkg/usr/share/icons/hicolor/scalable/apps/top_killer.svg"
+install -Dm644 -t "$pkg/usr/share/licenses/$pkgname" \
+  LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md packaging/RUST-STD-LICENSES.html
 
 size=$(du -sb --apparent-size "$pkg" | cut -f1)
 builddate=$(date +%s)

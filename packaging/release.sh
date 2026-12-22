@@ -27,6 +27,7 @@ for arch in ${ARCHES:-x86_64 aarch64}; do
   mkdir "$work/$name"
   install -m755 "target/$triple/release/top_killer" "$work/$name/"
   install -m644 assets/top_killer.desktop assets/top_killer.svg README.md "$work/$name/"
+  install -m644 LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md packaging/RUST-STD-LICENSES.html "$work/$name/"
   install -m755 packaging/tarball/install.sh "$work/$name/"
   tar -C "$work" --owner=0 --group=0 --numeric-owner --sort=name -czf "dist/$name.tar.gz" "$name"
   rm -rf "$work"

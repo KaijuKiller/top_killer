@@ -2,6 +2,7 @@
 name = "top_killer"
 version = "0.1.3"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 description = "Terminal system monitor: CPU, memory, disks, network, NVIDIA and AMD GPUs, sensors, processes"
 homepage = "https://github.com/KaijuKiller/top_killer"
 repository = "https://github.com/KaijuKiller/top_killer"
@@ -21,7 +22,7 @@ strip = true
 
 [package.metadata.deb]
 maintainer = "KaijuKiller"
-copyright = "KaijuKiller"
+copyright = "2026 kaiju_killer"
 extended-description = """\
 A terminal system monitor: CPU, memory, disks, network, NVIDIA and AMD GPUs, \
 hardware sensors and processes in one ratatui interface, with a neofetch-style \
@@ -36,4 +37,8 @@ assets = [
   ["assets/top_killer.desktop", "usr/share/applications/", "644"],
   ["assets/top_killer.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["README.md", "usr/share/doc/top-killer/README.md", "644"],
+  ["LICENSE-MIT", "usr/share/doc/top-killer/", "644"],
+  ["LICENSE-APACHE", "usr/share/doc/top-killer/", "644"],
+  ["THIRD-PARTY-LICENSES.md", "usr/share/doc/top-killer/", "644"],
+  ["packaging/RUST-STD-LICENSES.html", "usr/share/doc/top-killer/", "644"],
 ]

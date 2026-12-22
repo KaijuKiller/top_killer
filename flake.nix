@@ -25,6 +25,8 @@
             install -Dm644 assets/top_killer.desktop $out/share/applications/top_killer.desktop
             install -Dm644 assets/top_killer.svg $out/share/icons/hicolor/scalable/apps/top_killer.svg
             install -Dm644 README.md $out/share/doc/top_killer/README.md
+            install -Dm644 -t $out/share/licenses/top_killer \
+              LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md packaging/RUST-STD-LICENSES.html
             wrapProgram $out/bin/top_killer \
               --suffix LD_LIBRARY_PATH : /run/opengl-driver/lib \
               --set-default TOP_KILLER_PCI_IDS ${pkgs.hwdata}/share/hwdata/pci.ids
@@ -34,6 +36,7 @@
             description = "Terminal system monitor: CPU, memory, disks, network, GPUs, sensors, processes";
             homepage = "https://github.com/KaijuKiller/top_killer";
             mainProgram = "top_killer";
+            license = with pkgs.lib.licenses; [ mit asl20 ];
             platforms = systems;
           };
         };

@@ -72,4 +72,6 @@ cd top_killer-0.1.3-x86_64-linux && sudo ./install.sh
 - CPU package power reads Intel RAPL, which most systems only allow root to read.
 - NVIDIA stats need the driver's `libnvidia-ml` (nvidia-utils); GPU names
   come from `pci.ids` (hwdata).
+- Licensed under MIT OR Apache-2.0, at your option. Third-party notices are
+  in `THIRD-PARTY-LICENSES.md` and `RUST-STD-LICENSES.html`, inside every package.
 - The ARM builds are cross-compiled and haven't been run on ARM hardware yet.
