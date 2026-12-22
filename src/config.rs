@@ -1,7 +1,8 @@
 //! User configuration, read from `$XDG_CONFIG_HOME/top_killer/config.toml`.
 //!
 //! ```toml
-//! theme = "entropy"     # entropy | entropy bright | classic
+//! theme = "system"      # system | entropy | cobalt | emerald | amber | amethyst | mono
+//!                       # (each also "<name> bright") | classic
 //! refresh_ms = 1000
 //! ```
 
@@ -21,7 +22,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { theme: ThemeKind::Entropy.name().to_string(), refresh_ms: 1000 }
+        Config { theme: ThemeKind::System.name(), refresh_ms: 1000 }
     }
 }
 
@@ -43,7 +44,7 @@ impl Config {
     }
 
     pub fn theme_kind(&self) -> ThemeKind {
-        ThemeKind::from_name(&self.theme).unwrap_or(ThemeKind::Entropy)
+        ThemeKind::from_name(&self.theme).unwrap_or(ThemeKind::System)
     }
 
     pub fn refresh_ms(&self) -> u64 {

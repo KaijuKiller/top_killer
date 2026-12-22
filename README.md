@@ -142,9 +142,21 @@ refresh_ms = 1000
 
 ## Themes
 
-- **entropy**: the Entropy_OS default, red and black.
-- **entropy bright**: louder values, heavy focus borders and badge titles.
+The colours follow the Entropy_OS style guide. `t` steps through the themes,
+or set one with `theme = "..."` in `~/.config/top_killer/config.toml`.
+
+- **system** (the default): follows the desktop palette, from
+  `~/.config/entropy/palette.toml`, then `/etc/entropy/theme/palette.toml`,
+  else calm Entropy. It reloads when the app gets `SIGUSR1`; Entropy_OS
+  Settings sends that to apps listed in `~/.config/entropy/themed-apps`, so add
+  `top_killer` there to have it recolour live.
+- **entropy**, **cobalt**, **emerald**, **amber**, **amethyst**, **mono**: red,
+  blue, green, orange, purple and grey on black.
+- **<name> bright** (such as `cobalt bright`): louder values, heavy focus
+  borders and badge titles.
 - **classic**: the original look, dark grey with a colour per pane.
+
+The old names crimson, ocean, forest and violet still work.
 
 ## Layout of the code
 

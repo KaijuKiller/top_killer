@@ -14,6 +14,7 @@ use ratatui::crossterm::execute;
 use ratatui::layout::{Position, Rect};
 use sysinfo::System;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
 use crate::about::AboutInfo;
@@ -81,6 +82,7 @@ impl App {
     }
 
     pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
+        listen_for_palette_changes();
         execute!(stdout(), EnableMouseCapture)?;
         let result = self.event_loop(terminal);
         execute!(stdout(), DisableMouseCapture)?;
@@ -93,6 +95,9 @@ impl App {
         while self.running {
             while let Ok(sample) = self.samples.try_recv() {
                 self.metrics.update(sample);
+            }
+            if PALETTE_CHANGED.swap(false, Ordering::Relaxed) && self.theme.kind == ThemeKind::System {
+                self.theme = Theme::system();
             }
             terminal.draw(|frame| ui::draw(frame, self))?;
             if event::poll(tick)? {
@@ -334,6 +339,20 @@ impl App {
     }
 }
 
+/// Set by SIGUSR1, which Entropy_OS Settings sends when the desktop palette
+/// changes (style guide A4); the System theme then reads it again.
+static PALETTE_CHANGED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_sigusr1(_: libc::c_int) {
+    PALETTE_CHANGED.store(true, Ordering::Relaxed);
+}
+
+fn listen_for_palette_changes() {
+    let handler: extern "C" fn(libc::c_int) = on_sigusr1;
+    // SAFETY: the handler only stores to an atomic, which is signal-safe.
+    unsafe { libc::signal(libc::SIGUSR1, handler as libc::sighandler_t) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,9 +387,12 @@ mod tests {
     #[test]
     fn theme_cycles() {
         let mut app = App::new(&Config::default()).unwrap();
-        press(&mut app, KeyCode::Char('t'));
-        assert_eq!(app.theme.kind, ThemeKind::EntropyBright);
+        assert_eq!(app.theme.kind, ThemeKind::System);
         press(&mut app, KeyCode::Char('t'));
         assert_eq!(app.theme.kind, ThemeKind::Classic);
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(app.theme.kind, ThemeKind::ENTROPY);
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(app.theme.kind.name(), "entropy bright");
     }
 }

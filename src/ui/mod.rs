@@ -52,17 +52,17 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 }
 
 fn hint<'a>(t: &crate::theme::Theme, key: &'a str, label: &'a str) -> [Span<'a>; 2] {
-    [Span::styled(key, Style::new().fg(t.accent).bold()), Span::styled(format!(" {label}"), Style::new().fg(t.dim))]
+    [Span::styled(key, Style::new().fg(t.key()).bold()), Span::styled(format!(" {label}"), Style::new().fg(t.on_bar()))]
 }
 
 fn draw_top_bar(frame: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let left = Line::from(vec![
         Span::styled(" top_killer ", Style::new().bg(t.accent).fg(t.on_accent).bold()),
-        Span::styled(" │ ", Style::new().fg(t.dim)),
+        Span::styled(" │ ", Style::new().fg(t.on_bar())),
         Span::styled(format!("{} · {}", app.about.host, app.page.label().to_lowercase()), Style::new().fg(t.fg)),
     ]);
-    let sep = || Span::styled(" · ", Style::new().fg(t.dim));
+    let sep = || Span::styled(" · ", Style::new().fg(t.on_bar()));
     let mut right = Vec::new();
     for (i, (k, l)) in [("F1", "help"), ("Tab", "pane"), ("t", "theme"), ("q", "quit")].into_iter().enumerate() {
         if i > 0 {
@@ -118,7 +118,8 @@ fn draw_menu(frame: &mut Frame, app: &mut App, area: Rect) {
 
     if inner.height > 2 {
         let hint_row = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
-        frame.render_widget(Paragraph::new(" 1-9 jump · Tab pane").fg(t.muted), hint_row);
+        // The guide puts the sidebar hint in `mid` (A1).
+        frame.render_widget(Paragraph::new(" 1-9 jump · Tab pane").fg(t.mid), hint_row);
     }
 }
 
@@ -165,7 +166,7 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .map(|(k, l)| {
             Line::from(vec![
-                Span::styled(format!(" {k:<14}"), Style::new().fg(t.accent).bold()),
+                Span::styled(format!(" {k:<14}"), Style::new().fg(t.key()).bold()),
                 Span::styled(*l, Style::new().fg(t.fg)),
             ])
         })
@@ -209,7 +210,7 @@ mod tests {
     #[test]
     fn every_page_and_theme_renders() {
         let mut app = App::new(&Config::default()).unwrap();
-        for kind in ThemeKind::ALL {
+        for kind in ThemeKind::all() {
             app.set_theme(kind);
             for page in Page::ALL {
                 app.page = page;
@@ -518,5 +519,61 @@ mod tests {
             app.about.os_id = id;
         }
         println!("{}", render(&mut app, 120, 34));
+    }
+
+    /// `TK_OUT=dir cargo test html_preview -- --ignored` writes each theme's
+    /// Overview and Processes pages as coloured HTML, for checking colours.
+    #[test]
+    #[ignore]
+    fn html_preview() {
+        use ratatui::style::{Color, Modifier};
+        let out = std::path::PathBuf::from(std::env::var("TK_OUT").unwrap_or_else(|_| "target/preview".into()));
+        std::fs::create_dir_all(&out).unwrap();
+        let hex = |c: Color, default: &str| match c {
+            Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+            _ => default.to_string(),
+        };
+        let mut app = App::new(&Config::default()).unwrap();
+        fake_samples(&mut app);
+        for kind in ThemeKind::all() {
+            app.set_theme(kind);
+            for (page, focus) in
+                [(Page::Overview, crate::app::Focus::Menu), (Page::Processes, crate::app::Focus::Content)]
+            {
+                app.page = page;
+                app.focus = focus;
+                if app.procs.selected.is_none() {
+                    app.procs.selected = Some(4121);
+                }
+                let (w, h) = (120, 34);
+                let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+                term.draw(|f| super::draw(f, &mut app)).unwrap();
+                let buf = term.backend().buffer().clone();
+                let bg0 = hex(app.theme.bg, "#000");
+                let mut html = format!(
+                    "<html><body style=\"margin:0;background:{bg0}\"><pre style=\"margin:0;font:14px/1.2 'DejaVu Sans Mono',monospace\">"
+                );
+                for y in 0..h {
+                    for x in 0..w {
+                        let c = &buf[(x, y)];
+                        let weight = if c.modifier.contains(Modifier::BOLD) { "bold" } else { "normal" };
+                        let sym = match c.symbol() {
+                            "<" => "&lt;",
+                            "&" => "&amp;",
+                            s => s,
+                        };
+                        html += &format!(
+                            "<span style=\"color:{};background:{};font-weight:{weight}\">{sym}</span>",
+                            hex(c.fg, "#d8d0d0"),
+                            hex(c.bg, &bg0)
+                        );
+                    }
+                    html.push('\n');
+                }
+                html += "</pre></body></html>";
+                let name = format!("{}-{}.html", kind.name().replace(' ', "_"), page.label().to_lowercase());
+                std::fs::write(out.join(name), html).unwrap();
+            }
+        }
     }
 }

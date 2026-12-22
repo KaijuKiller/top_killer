@@ -2,7 +2,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
-use ratatui::style::{Style, Stylize};
+use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Row, Table, TableState};
 
@@ -91,9 +91,14 @@ pub fn processes_page(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             if c.right { line.right_aligned() } else { line }
         }));
         let mem_total = snap.mem_total.max(1) as f64;
-        let rows = list.iter().map(|p| row(t, &cols, p, mem_total));
+        // Selection (A1): solid `accent` in the focused pane, `select` otherwise.
+        let selected = view.index_in(&list);
+        let rows = list.iter().enumerate().map(|(i, p)| {
+            let on_accent = (focused && Some(i) == selected).then_some(t.on_accent);
+            row(t, &cols, p, mem_total, on_accent)
+        });
         let selected_style =
-            if focused { Style::new().bg(t.select).fg(t.bright).bold() } else { Style::new().bg(t.raised) };
+            if focused { Style::new().bg(t.accent).fg(t.on_accent).bold() } else { Style::new().bg(t.select) };
         let table = Table::new(rows, cols.iter().map(|c| c.width))
             .header(header)
             .column_spacing(1)
@@ -112,7 +117,9 @@ pub fn processes_page(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     }
 }
 
-fn row<'a>(t: &Theme, cols: &[Col], p: &'a ProcInfo, mem_total: f64) -> Row<'a> {
+/// One process. `on_accent` is set for the selected row of the focused pane,
+/// where every cell is drawn in that one colour over the `accent` fill.
+fn row<'a>(t: &Theme, cols: &[Col], p: &'a ProcInfo, mem_total: f64, on_accent: Option<Color>) -> Row<'a> {
     let dash = || "—".to_string();
     let cells = cols.iter().map(|c| {
         let line = match c.head {
@@ -134,6 +141,14 @@ fn row<'a>(t: &Theme, cols: &[Col], p: &'a ProcInfo, mem_total: f64) -> Row<'a> 
             "GPU%" => hot(t, Line::from(p.gpu.map_or_else(dash, |g| format!("{g:.0}"))), p.gpu.unwrap_or(0.0) >= 50.0),
             "VRAM" => Line::from(p.vram.map_or_else(dash, bytes)).fg(t.fg),
             _ => command(t, p),
+        };
+        let line = match on_accent {
+            Some(color) => {
+                let mut line = line.fg(color);
+                line.spans.iter_mut().for_each(|s| s.style = s.style.fg(color));
+                line
+            }
+            None => line,
         };
         if c.right { line.right_aligned() } else { line }
     });
@@ -171,7 +186,7 @@ fn footer_line(t: &Theme, app: &App) -> Line<'static> {
         if i > 0 {
             spans.push(Span::styled(" · ", Style::new().fg(t.mid)));
         }
-        spans.push(Span::styled(k, Style::new().fg(t.accent).bold()));
+        spans.push(Span::styled(k, Style::new().fg(t.key()).bold()));
         spans.push(Span::styled(format!(" {l}"), Style::new().fg(t.muted)));
     }
     Line::from(spans)
@@ -187,12 +202,19 @@ fn confirm_popup(frame: &mut Frame, t: &Theme, area: Rect, pid: u32, name: &str)
         .border_style(Style::new().fg(t.accent))
         .title(Span::styled(" Signal ", Style::new().fg(t.accent).bold()))
         .style(Style::new().bg(t.surface).fg(t.fg));
-    let key = |k: &'static str| Span::styled(k, Style::new().fg(t.accent).bold());
+    let key = |k: &'static str| Span::styled(k, Style::new().fg(t.key()).bold());
     let label = |l: &'static str| Span::styled(l, Style::new().fg(t.muted));
     let lines = vec![
         Line::from(question),
         Line::default(),
-        Line::from(vec![key(" y"), label(" SIGTERM · "), key("K"), label(" SIGKILL · "), key("n"), label(" cancel")]),
+        Line::from(vec![
+            key(" y"),
+            label(" SIGTERM · "),
+            Span::styled("K", Style::new().fg(t.bright).bold()),
+            label(" SIGKILL · "),
+            key("n"),
+            label(" cancel"),
+        ]),
     ];
     frame.render_widget(Clear, popup);
     frame.render_widget(Paragraph::new(lines).block(block), popup);
