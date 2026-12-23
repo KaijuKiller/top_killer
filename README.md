@@ -109,12 +109,20 @@ sudo apt install ./top-killer_<ver>-1_amd64.deb
 **Entropy_OS, NixOS, or anywhere with Nix**
 
 ```bash
-nix run github:KaijuKiller/top_killer
+nix run https://github.com/KaijuKiller/top_killer/archive/refs/tags/v0.1.3.tar.gz
 ```
 
 To install it on NixOS, add the flake as an input and put
 `inputs.top_killer.packages.${pkgs.system}.default` in
-`environment.systemPackages`, or use its `overlays.default`.
+`environment.systemPackages`, or use its `overlays.default`:
+
+```nix
+inputs.top_killer.url = "https://github.com/KaijuKiller/top_killer/archive/refs/tags/v0.1.3.tar.gz";
+```
+
+Use the tarball URL as shown: `github:KaijuKiller/top_killer` and `git+https`
+don't work yet, because Nix can't read this repository's SHA-256 commit ids.
+`archive/main.tar.gz` follows the latest code instead of a release.
 
 **Any other Linux:** unpack the tarball and run its installer:
 
@@ -131,8 +139,8 @@ cd top_killer-<ver>-x86_64-linux && sudo ./install.sh
 - `packaging/release.sh`: tarballs and .debs for both architectures, in `dist/`
   (needs cargo-zigbuild, zig and cargo-deb; see the script).
 - `packaging/arch/build-pkg.sh`: the Arch package without makepkg.
-- `nix build .#default`: the Nix package (`nix build "path:.#default"` from a
-  local clone, since Nix can't read this repository's SHA-256 git objects).
+- `nix build "path:.#default"`: the Nix package, from a local clone (`path:`
+  because Nix can't read this repository's SHA-256 git objects).
 - Pushing a tag such as `v0.1.3` runs `.github/workflows/release.yml`, which
   builds all of them and attaches them to a GitHub release.
 

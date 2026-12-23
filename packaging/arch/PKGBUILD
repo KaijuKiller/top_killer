@@ -16,7 +16,7 @@ optdepends=(
   'nvidia-utils: NVIDIA GPU stats (NVML)'
   'hwdata: GPU names from pci.ids'
 )
-source=("$pkgname::git+$url.git")
+source=("$pkgname::git+$url.git#tag=v$pkgver")
 sha256sums=('SKIP')
 
 prepare() {
