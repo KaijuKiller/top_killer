@@ -336,7 +336,7 @@ mod tests {
             app.metrics.update(crate::collect::Snapshot {
                 cpu_total: cpu.clamp(0.0, 100.0),
                 cores: (0..16).map(|c| ((c * 37 + i) % 100) as f64).collect(),
-                freq_mhz: 4820,
+                freq_mhz: (4500.0 + 300.0 * (x / 6.0).sin() + 150.0 * (x / 2.2).cos()) as u64,
                 load: [2.31, 1.98, 1.75],
                 mem_used: (18.4 * 1024f64.powi(3) + x * 1e7) as u64,
                 mem_total: 32 * 1024u64.pow(3),
@@ -521,20 +521,62 @@ mod tests {
         println!("{}", render(&mut app, 120, 34));
     }
 
+    /// The screen as HTML: one fixed-size box per terminal cell, so the
+    /// grid stays exact whatever font draws the braille and box characters.
+    fn to_html(app: &mut App, w: u16, h: u16) -> String {
+        use ratatui::style::{Color, Modifier};
+        let hex = |c: Color, default: &str| match c {
+            Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+            _ => default.to_string(),
+        };
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| super::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let bg0 = hex(app.theme.bg, "#000");
+        let fg0 = hex(app.theme.fg, "#ccc");
+        let mut html = format!(
+            "<!doctype html><html><head><meta charset=utf-8><style>\
+             body{{margin:0;background:{bg0}}}\
+             #t{{display:grid;grid-template-columns:repeat({w},9px);grid-auto-rows:19px;padding:10px;width:max-content;\
+             font:15px/19px 'JetBrains Mono','DejaVu Sans Mono','DejaVu Sans',monospace}}\
+             #t span{{display:block;overflow:hidden;white-space:pre;text-align:center}}\
+             </style></head><body><div id=t>"
+        );
+        for y in 0..h {
+            for x in 0..w {
+                let c = &buf[(x, y)];
+                let mut style = format!("color:{};background:{}", hex(c.fg, &fg0), hex(c.bg, &bg0));
+                if c.modifier.contains(Modifier::BOLD) {
+                    style += ";font-weight:bold";
+                }
+                // Braille and block glyphs come from DejaVu Sans; scale them to the cell.
+                let sym = c.symbol();
+                if sym.chars().next().is_some_and(|ch| ('\u{2800}'..='\u{28ff}').contains(&ch)) {
+                    style += ";font-family:'DejaVu Sans';font-size:17px";
+                }
+                let sym = match sym {
+                    "<" => "&lt;",
+                    ">" => "&gt;",
+                    "&" => "&amp;",
+                    s => s,
+                };
+                html += &format!("<span style=\"{style}\">{sym}</span>");
+            }
+        }
+        html += "</div></body></html>";
+        html
+    }
+
     /// `TK_OUT=dir cargo test html_preview -- --ignored` writes each theme's
     /// Overview and Processes pages as coloured HTML, for checking colours.
     #[test]
     #[ignore]
     fn html_preview() {
-        use ratatui::style::{Color, Modifier};
         let out = std::path::PathBuf::from(std::env::var("TK_OUT").unwrap_or_else(|_| "target/preview".into()));
         std::fs::create_dir_all(&out).unwrap();
-        let hex = |c: Color, default: &str| match c {
-            Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
-            _ => default.to_string(),
-        };
         let mut app = App::new(&Config::default()).unwrap();
         fake_samples(&mut app);
+        app.procs.selected = Some(4121);
         for kind in ThemeKind::all() {
             app.set_theme(kind);
             for (page, focus) in
@@ -542,38 +584,66 @@ mod tests {
             {
                 app.page = page;
                 app.focus = focus;
-                if app.procs.selected.is_none() {
-                    app.procs.selected = Some(4121);
-                }
-                let (w, h) = (120, 34);
-                let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-                term.draw(|f| super::draw(f, &mut app)).unwrap();
-                let buf = term.backend().buffer().clone();
-                let bg0 = hex(app.theme.bg, "#000");
-                let mut html = format!(
-                    "<html><body style=\"margin:0;background:{bg0}\"><pre style=\"margin:0;font:14px/1.2 'DejaVu Sans Mono',monospace\">"
-                );
-                for y in 0..h {
-                    for x in 0..w {
-                        let c = &buf[(x, y)];
-                        let weight = if c.modifier.contains(Modifier::BOLD) { "bold" } else { "normal" };
-                        let sym = match c.symbol() {
-                            "<" => "&lt;",
-                            "&" => "&amp;",
-                            s => s,
-                        };
-                        html += &format!(
-                            "<span style=\"color:{};background:{};font-weight:{weight}\">{sym}</span>",
-                            hex(c.fg, "#d8d0d0"),
-                            hex(c.bg, &bg0)
-                        );
-                    }
-                    html.push('\n');
-                }
-                html += "</pre></body></html>";
                 let name = format!("{}-{}.html", kind.name().replace(' ', "_"), page.label().to_lowercase());
-                std::fs::write(out.join(name), html).unwrap();
+                std::fs::write(out.join(name), to_html(&mut app, 120, 34)).unwrap();
             }
+        }
+    }
+
+    /// `TK_OUT=dir cargo test readme_shots -- --ignored` writes the pages
+    /// shown in the README, on a made-up machine, for `docs/screenshots.sh`.
+    #[test]
+    #[ignore]
+    fn readme_shots() {
+        use crate::app::Focus;
+        let out = std::path::PathBuf::from(std::env::var("TK_OUT").unwrap_or_else(|_| "target/readme".into()));
+        std::fs::create_dir_all(&out).unwrap();
+        let mut app = App::new(&Config::default()).unwrap();
+        fake_samples(&mut app);
+        app.cpu_brand = "Ryzen 9 7950X".into();
+        app.about.user = "kaiju".into();
+        app.about.host = "workstation".into();
+        app.about.os_id = "entropy".into();
+        app.about.fields = vec![
+            ("OS", "Entropy_OS x86_64".into()),
+            ("Kernel", "6.18.2".into()),
+            ("Uptime", "3 days, 4 hours".into()),
+            ("Packages", "1342 (nix-system)".into()),
+            ("Shell", "fish".into()),
+            ("WM / DE", "Pinnacle".into()),
+            ("Terminal", "ghostty".into()),
+            ("CPU", "AMD Ryzen 9 7950X (32) @ 5.7 GHz".into()),
+            ("GPU", "NVIDIA GeForce RTX 4080".into()),
+            ("GPU", "AMD Radeon 780M".into()),
+            ("Memory", "18.4 GiB / 32.0 GiB".into()),
+        ];
+        app.procs.selected = Some(4121);
+        let shots: &[(&str, Page, Focus, ThemeKind, u16, u16)] = &[
+            ("overview", Page::Overview, Focus::Menu, ThemeKind::System, 132, 34),
+            ("cpu", Page::Cpu, Focus::Menu, ThemeKind::System, 132, 34),
+            ("gpu", Page::Gpu, Focus::Content, ThemeKind::System, 132, 34),
+            ("sensors", Page::Sensors, Focus::Menu, ThemeKind::System, 132, 34),
+            ("processes", Page::Processes, Focus::Content, ThemeKind::System, 132, 34),
+            ("disks", Page::Disks, Focus::Menu, ThemeKind::System, 132, 34),
+            ("network", Page::Network, Focus::Menu, ThemeKind::System, 132, 34),
+            ("about", Page::About, Focus::Menu, ThemeKind::System, 132, 34),
+        ];
+        for (name, page, focus, kind, w, h) in shots {
+            app.set_theme(*kind);
+            app.page = *page;
+            app.focus = *focus;
+            std::fs::write(out.join(format!("{name}.html")), to_html(&mut app, *w, *h)).unwrap();
+        }
+        // One Overview per theme for the gallery.
+        app.page = Page::Overview;
+        app.focus = Focus::Menu;
+        for kind in ThemeKind::all() {
+            if kind == ThemeKind::System {
+                continue;
+            }
+            app.set_theme(kind);
+            let name = format!("theme-{}.html", kind.name().replace(' ', "-"));
+            std::fs::write(out.join(name), to_html(&mut app, 120, 34)).unwrap();
         }
     }
 }

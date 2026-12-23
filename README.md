@@ -1,12 +1,42 @@
 # top_killer
 
-A terminal system monitor for Entropy_OS, built with ratatui: btop-style
-CPU, memory, disk and network views, nvtop-style GPU views for NVIDIA and
-AMD, s-tui-style sensors, and a neofetch-style About page.
+A terminal system monitor built with Rust and ratatui. It puts btop-style CPU,
+memory, disk, network and process views, nvtop-style GPU views for NVIDIA and
+AMD, s-tui-style sensor graphs and a neofetch-style About page behind one
+menu. It follows the Entropy_OS style guide and runs on any Linux.
 
-Status: every page works: Overview, CPU, Memory, Disks, Network, GPU,
-Sensors, Processes and About, with braille history graphs. GPU and sensor
-code is tested against fake data so far, not real hardware.
+![Overview page](docs/screenshots/overview.png)
+
+| | |
+| --- | --- |
+| ![GPU page](docs/screenshots/gpu.png) | ![Processes page](docs/screenshots/processes.png) |
+| **GPU**: every card with history, clocks, power and its processes | **Processes**: sort, filter and signal, with GPU % and VRAM per process |
+| ![Sensors page](docs/screenshots/sensors.png) | ![Disks page](docs/screenshots/disks.png) |
+| **Sensors**: CPU temperature, clock, load and power, plus every hwmon chip | **Disks**: read and write history, and every mount with its device speed |
+| ![CPU page](docs/screenshots/cpu.png) | ![Network page](docs/screenshots/network.png) |
+| **CPU**: total history and every core | **Network**: download and upload history per interface |
+
+![About page](docs/screenshots/about.png)
+
+The screenshots use a made-up machine (demo data) so they stay the same;
+`docs/screenshots.sh` regenerates them.
+
+## Pages
+
+| Page | Shows |
+| --- | --- |
+| 1 Overview | CPU, memory, disks, network and each GPU at a glance |
+| 2 CPU | total history, per-core bars, clock, temperature and load |
+| 3 Memory | RAM and swap use with history |
+| 4 Disks | disk I/O history and every mounted filesystem |
+| 5 Network | download and upload history and totals |
+| 6 GPU | every GPU in detail, and the processes using them |
+| 7 Sensors | temperature, clock, utilisation and power graphs, and every hwmon sensor |
+| 8 Processes | every process, sortable and filterable, with signals |
+| 9 About | system info next to your distribution's logo |
+
+All graphs are braille history graphs, and the layout adapts to the
+terminal's size.
 
 ## Disks
 
@@ -52,9 +82,6 @@ list (scroll it with `↑ ↓` when the pane has focus).
   (AMD), an ARM thermal zone, or `acpitz` as a last resort.
 - Package power comes from the RAPL energy counter, which most kernels only
   let root read. Without it the power graph says so.
-
-GPU and sensor code is tested against fake sysfs trees and fake samples, not
-yet on real hardware.
 
 ## Install
 
@@ -104,7 +131,8 @@ cd top_killer-<ver>-x86_64-linux && sudo ./install.sh
 - `packaging/release.sh`: tarballs and .debs for both architectures, in `dist/`
   (needs cargo-zigbuild, zig and cargo-deb; see the script).
 - `packaging/arch/build-pkg.sh`: the Arch package without makepkg.
-- `nix build .#default`: the Nix package.
+- `nix build .#default`: the Nix package (`nix build "path:.#default"` from a
+  local clone, since Nix can't read this repository's SHA-256 git objects).
 - Pushing a tag such as `v0.1.3` runs `.github/workflows/release.yml`, which
   builds all of them and attaches them to a GitHub release.
 
@@ -114,36 +142,57 @@ cd top_killer-<ver>-x86_64-linux && sudo ./install.sh
 cargo run --release
 ```
 
+Needs Rust 1.85 or newer (edition 2024). NVIDIA support needs only the driver
+at run time; nothing extra is needed to build.
+
 ## Keys
 
 | Key | Does |
 | --- | --- |
 | `1` … `9` | jump to a page |
-| `↑ ↓` / `j k` | move in the menu, or scroll a list in the pane |
-| `PgUp` / `PgDn` | scroll a page at a time |
+| `↑ ↓` / `j k` | move in the menu, or scroll the pane |
+| `PgUp` / `PgDn`, `Home` / `End` | scroll a page at a time, or to the top or bottom |
 | `Tab` | switch between the menu and the pane |
-| `Enter` / `→` | go into the pane |
-| `Esc` / `←` | back to the menu |
+| `Enter` / `→` / `l` | go into the pane |
+| `Esc` / `←` / `h` | back to the menu |
 | `t` | next theme |
-| `/` | filter processes |
+| `/` | filter processes (from any page) |
 | `F1` / `?` | help |
-| `q` / `Ctrl+Q` | quit |
+| `q` / `Ctrl+Q` / `Ctrl+C` | quit |
 
-The mouse works too: click a menu entry, scroll to move through the menu.
+On the Processes page, with the pane focused:
+
+| Key | Does |
+| --- | --- |
+| `c` `m` `g` `v` `p` `n` `u` | sort by CPU, memory, GPU, VRAM, PID, name or user (again to reverse) |
+| `s` / `r` | cycle the sort column / reverse it |
+| `x` / `Del` | signal the selected process: `y` or `Enter` for SIGTERM, `K` for SIGKILL, `n` or `Esc` to cancel |
+| `Esc` | clear the filter |
+
+The mouse works too: click a menu entry or a process, and scroll the menu,
+a pane or the process list with the wheel.
 
 ## Config
 
 `$XDG_CONFIG_HOME/top_killer/config.toml` (usually `~/.config/top_killer/config.toml`):
 
 ```toml
-theme = "entropy"   # entropy | entropy bright | classic
-refresh_ms = 1000
+theme = "system"    # see Themes below
+refresh_ms = 1000   # how often to sample, in milliseconds
 ```
+
+Both are optional. An unknown theme name falls back to `system`.
+
+`TOP_KILLER_PCI_IDS=/path/to/pci.ids` says where to read GPU names from when
+the `pci.ids` database is not in `/usr/share/hwdata`, `/usr/share/misc` or `/usr/share`
+(the Nix package sets it).
 
 ## Themes
 
 The colours follow the Entropy_OS style guide. `t` steps through the themes,
 or set one with `theme = "..."` in `~/.config/top_killer/config.toml`.
+
+![All themes](docs/screenshots/themes.png)
 
 - **system** (the default): follows the desktop palette, from
   `~/.config/entropy/palette.toml`, then `/etc/entropy/theme/palette.toml`,
@@ -175,6 +224,9 @@ src/
   gpu/         GPUs: discovery in sysfs, NVML, amdgpu, fdinfo processes, pci.ids names
   logo.rs      ASCII logos, picked by os-release ID
   ui/          drawing: bars, menu, panes, pages, braille graph
+docs/          README screenshots and the script that makes them
+packaging/     Arch, Debian, tarball and release scripts, licence files
+assets/        icon and desktop entry
 ```
 
 ## License
